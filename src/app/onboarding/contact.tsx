@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,6 +8,7 @@ import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors } from '@/constants/theme';
 import { useOnboarding } from '@/features/onboarding/OnboardingContext';
+import { useSubmitDutyRequest } from '@/features/onboarding/dutyRequests';
 import { formatPhone, isValidPhone } from '@/features/onboarding/phone';
 
 /** 직무 신청 2/3: 위기 알림 연락처 */
@@ -16,6 +16,7 @@ export default function ContactScreen() {
   const { phone, setPhone, extension, setExtension, privacyAgreed, setPrivacyAgreed } = useOnboarding();
   const [submitted, setSubmitted] = useState(false);
   const extRef = useRef<TextInputRef>(null);
+  const { submit, submitting, error } = useSubmitDutyRequest();
 
   const phoneError = submitted && !isValidPhone(phone) ? '휴대폰 번호를 정확히 입력해주세요.' : undefined;
   const agreeError = submitted && !privacyAgreed;
@@ -23,13 +24,19 @@ export default function ContactScreen() {
   const next = () => {
     setSubmitted(true);
     if (!isValidPhone(phone) || !privacyAgreed) return;
-    router.push('/onboarding/pending');
+    // 연락처 저장 API(PUT /api/me/crisis-contact)는 백엔드 미구현이라 직무 신청만 보낸다.
+    submit();
   };
 
   return (
     <Screen
       progress={{ step: 2, label: '위기 알림 연락처' }}
-      footer={<Button label="다음" onPress={next} />}
+      footer={
+        <>
+          {error && <Text style={styles.footerError}>{error}</Text>}
+          <Button label={submitting ? '신청하는 중…' : '다음'} disabled={submitting} onPress={next} />
+        </>
+      }
     >
       <Title>위기 알림을 놓치지 않게{'\n'}연락처를 받아둘게요</Title>
       <Description>
@@ -79,4 +86,5 @@ export default function ContactScreen() {
 const styles = StyleSheet.create({
   agree: { marginTop: 20 },
   error: { fontSize: 11.5, color: colors.danger, marginTop: 6 },
+  footerError: { fontSize: 12, color: colors.danger, textAlign: 'center' },
 });
