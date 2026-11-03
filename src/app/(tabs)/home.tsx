@@ -1,0 +1,241 @@
+import { router } from 'expo-router';
+import type { ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AppHeader } from '@/components/AppHeader';
+import { AlertIcon, ChevronRightIcon, FaceFindIcon, SearchIcon, UserIcon } from '@/components/Icons';
+import { Text } from '@/components/Text';
+import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
+import { MY_CLASSES, RECENT_STUDENTS, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
+import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
+
+const GUTTER = 20;
+
+/** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
+export default function HomeScreen() {
+  const goRecord = (params?: Record<string, string>) => router.push({ pathname: '/record', params });
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.frame}>
+        <AppHeader />
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <Text style={styles.greeting}>{STAFF_NAME} 선생님</Text>
+          <Text style={styles.title} accessibilityRole="header">
+            오늘 마음에 걸린 학생이 있나요?
+          </Text>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="얼굴 보고 찾아서 기록. 이름을 몰라도 체육복 색과 사진으로"
+            onPress={() => goRecord({ mode: 'face' })}
+            style={({ pressed }) => [styles.faceCard, pressed && styles.faceCardPressed]}
+          >
+            <View style={styles.faceIcon}>
+              <FaceFindIcon color={colors.primary} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.faceTitle}>얼굴 보고 찾아서 기록</Text>
+              <Text style={styles.faceDesc}>이름을 몰라도 체육복 색과 사진으로</Text>
+            </View>
+          </Pressable>
+
+          <View style={styles.search}>
+            <SearchIcon />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="이름 또는 학번으로 찾기"
+              placeholderTextColor={colors.ink4}
+              accessibilityLabel="이름 또는 학번으로 찾기"
+              returnKeyType="search"
+              onSubmitEditing={(e) => {
+                const q = e.nativeEvent.text.trim();
+                if (q) goRecord({ q });
+              }}
+            />
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="위기 신호 바로 알리기. 자해, 학대 등"
+            onPress={() => goRecord({ mode: 'crisis' })}
+            style={({ pressed }) => [styles.crisis, pressed && styles.crisisPressed]}
+          >
+            <AlertIcon />
+            <Text style={styles.crisisLabel}>위기 신호 바로 알리기</Text>
+            <Text style={styles.crisisHint}>자해·학대 등</Text>
+          </Pressable>
+
+          <Section title="내 수업 반">
+            <View style={styles.chips}>
+              {MY_CLASSES.map((c) => (
+                <Pressable
+                  key={c}
+                  accessibilityRole="button"
+                  onPress={() => goRecord({ classroom: c })}
+                  style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                >
+                  <Text style={styles.chipLabel}>{c}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Section>
+
+          <Section title="최근 기록한 학생">
+            <View style={styles.students}>
+              {RECENT_STUDENTS.map((s) => (
+                <Pressable
+                  key={s.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s.name} 기록하기`}
+                  onPress={() => goRecord({ student: s.id })}
+                  style={({ pressed }) => [styles.student, pressed && styles.pressedFade]}
+                >
+                  <View style={styles.avatar}>
+                    <UserIcon color={colors.blue} />
+                  </View>
+                  <Text style={styles.studentName}>{s.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Section>
+
+          {SUPPORT_UPDATE_COUNT > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/my-records')}
+              style={({ pressed }) => [styles.update, pressed && styles.pressedFade]}
+            >
+              <View style={styles.updateDot} />
+              <Text style={styles.updateText}>
+                내가 남긴 기록 {SUPPORT_UPDATE_COUNT}건이 <Text style={styles.bold}>지원 중</Text>으로 바뀌었어요
+              </Text>
+              <ChevronRightIcon />
+            </Pressable>
+          )}
+        </ScrollView>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+const AVATAR = 56;
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.surface, alignItems: 'center' },
+  frame: { flex: 1, width: '100%', maxWidth: MAX_APP_WIDTH, backgroundColor: colors.bg },
+  flex: { flex: 1 },
+  body: { paddingHorizontal: GUTTER, paddingTop: 18, paddingBottom: 32 },
+
+  greeting: { fontSize: 14, color: colors.ink2 },
+  title: { fontSize: 21, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, marginTop: 4 },
+
+  faceCard: {
+    marginTop: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 20,
+  },
+  faceCardPressed: { backgroundColor: colors.primaryPressed, transform: [{ scale: 0.99 }] },
+  faceIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.lg,
+    backgroundColor: colors.scannerAccent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  faceTitle: { fontSize: 17, fontWeight: '700', color: '#fff', letterSpacing: -0.4 },
+  faceDesc: { fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 3 },
+
+  search: {
+    marginTop: 18,
+    height: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: radius.lg,
+  },
+  searchInput: { flex: 1, height: '100%', fontSize: 15, color: colors.ink },
+
+  crisis: {
+    marginTop: 18,
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.crisisLine,
+    borderRadius: radius.lg,
+  },
+  crisisPressed: { backgroundColor: '#FBEDEB' },
+  crisisLabel: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.crisis },
+  crisisHint: { fontSize: 12, color: colors.crisis },
+
+  section: { marginTop: 22 },
+  sectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 12 },
+
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 16,
+    height: 44,
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: radius.pill,
+  },
+  chipPressed: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  chipLabel: { fontSize: 14 },
+
+  students: { flexDirection: 'row', gap: 22, paddingHorizontal: 4 },
+  student: { alignItems: 'center', gap: 8 },
+  avatar: {
+    width: AVATAR,
+    height: AVATAR,
+    borderRadius: AVATAR / 2,
+    backgroundColor: colors.blueSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studentName: { fontSize: 12.5, color: colors.ink2 },
+
+  update: {
+    marginTop: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 22,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+  },
+  updateDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.blue },
+  updateText: { flex: 1, fontSize: 14, color: colors.ink2 },
+  bold: { fontWeight: '700', color: colors.ink },
+  pressedFade: { opacity: 0.6 },
+});
