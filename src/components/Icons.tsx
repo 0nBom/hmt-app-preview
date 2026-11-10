@@ -128,3 +128,36 @@ export function DocumentIcon({ size = 22, color = '#7C8784' }: IconProps) {
     </Svg>
   );
 }
+
+export function StarIcon({ size = 16, color = '#4E5B12' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round">
+      <Path d="M10 2.8l2.2 4.6 5 .6-3.7 3.5.9 5-4.4-2.4-4.4 2.4.9-5L2.8 8l5-.6z" />
+    </Svg>
+  );
+}
+
+export function BellIcon({ size = 20, color = '#fff' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 13.5V9a5 5 0 0110 0v4.5l1.2 1.5H3.8z" />
+      <Path d="M8.3 17a1.8 1.8 0 003.4 0" />
+    </Svg>
+  );
+}
+
+export function PhoneIcon({ size = 18, color = '#fff' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round">
+      <Path d="M4.5 3h3l1.5 3.8-2 1.3a9 9 0 004.9 4.9l1.3-2L17 12.5v3a1.5 1.5 0 01-1.6 1.5A13.5 13.5 0 013 4.6 1.5 1.5 0 014.5 3z" />
+    </Svg>
+  );
+}
+
+export function ChevronLeftIcon({ size = 22, color = '#1D2725' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12.5 4.5L7 10l5.5 5.5" />
+    </Svg>
+  );
+}
