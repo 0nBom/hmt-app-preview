@@ -29,7 +29,7 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="얼굴 보고 찾아서 기록. 이름을 몰라도 체육복 색과 사진으로"
-            onPress={() => goRecord({ mode: 'face' })}
+            onPress={() => router.push('/find')}
             style={({ pressed }) => [styles.faceCard, pressed && styles.faceCardPressed]}
           >
             <View style={styles.faceIcon}>

@@ -20,6 +20,10 @@ export const colors = {
   crisis: '#B3372B',
   crisisLine: '#C4453A',
 
+  /** 학생 사진 자리(사진이 없을 때 포함) */
+  photoBg: '#DDE7E4',
+  photoPlaceholder: '#8A9997',
+
   emblem: '#24346B',
   online: '#2FA36B',
 
