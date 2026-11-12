@@ -1,27 +1,58 @@
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
+import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppHeader } from '@/components/AppHeader';
-import { Description, Title } from '@/components/Text';
-import { colors, MAX_APP_WIDTH } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 
-/** 시안 범위 밖: 자리만 잡아 둔 화면 */
-export default function Placeholder() {
-  return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.frame}>
-        <AppHeader />
-        <View style={styles.body}>
-          <Title>기록</Title>
-          <Description>학생 선택과 관찰 기록 화면은 다음 단계에서 만들어요.</Description>
-        </View>
-      </View>
-    </SafeAreaView>
+type Params = {
+  /** PR #3 사진 화면이 넘기는 학생 id */
+  student?: string;
+  name?: string;
+  grade?: string;
+  classNo?: string;
+  number?: string;
+  uniform?: string;
+  /** 홈 "내 수업 반", 내 기록 "같은 반 다른 학생": "2학년 3반" */
+  classroom?: string;
+};
+
+/** PR #3 학생 찾기 경로. 머지 전에는 라우트 타입이 없어 문자열로 만든다. */
+function findHref(classroom?: string): Href {
+  const m = classroom?.match(/^(\d+)학년 (\d+)반$/);
+  return (m ? `/find/${m[1]}/${m[2]}` : '/find') as Href;
+}
+
+/**
+ * 기록 탭: 화면이 따로 없고 들어오면 바로 넘긴다.
+ * - 학생이 정해져 있으면(`/record?student=<id>`) 10초 관찰 기록으로
+ * - 반이 정해져 있으면 그 반 학생 사진으로
+ * - 아니면 학생 찾기(학년·반 선택)로
+ *
+ * 탭 위에 바로 쌓으면 뒤로 갔을 때 다시 이 탭이 포커스되어 또 넘기므로,
+ * 먼저 홈 탭으로 돌려놓고 그 위에 쌓는다. 뒤로 가면 홈이 보인다.
+ */
+export default function RecordTab() {
+  // 객체는 렌더마다 새로 만들어지므로 내용(문자열)으로 비교한다
+  const key = JSON.stringify(useLocalSearchParams<Params>());
+
+  useFocusEffect(
+    useCallback(() => {
+      const { student, classroom, ...info } = JSON.parse(key) as Params;
+      router.navigate('/home');
+      if (student) {
+        router.push({
+          pathname: '/observation/[studentId]',
+          params: { ...info, studentId: student, name: info.name ?? '학생' },
+        });
+      } else {
+        router.push(findHref(classroom));
+      }
+    }, [key]),
   );
+
+  return <View style={styles.blank} />;
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.surface, alignItems: 'center' },
-  frame: { flex: 1, width: '100%', maxWidth: MAX_APP_WIDTH, backgroundColor: colors.bg },
-  body: { paddingHorizontal: 20 },
+  blank: { flex: 1, backgroundColor: colors.bg },
 });

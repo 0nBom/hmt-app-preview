@@ -1,31 +1,35 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Badge } from '@/components/Badge';
+import { CheckIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
-import type { Role } from '@/constants/roles';
+import type { Duty } from '@/constants/duties';
 import { colors, radius } from '@/constants/theme';
 
 type Props = {
-  role: Role;
+  duty: Duty;
   selected: boolean;
-  onSelect: () => void;
+  onToggle: () => void;
 };
 
-export function RoleOption({ role, selected, onSelect }: Props) {
+/** 여러 개 고를 수 있는 직무 카드 */
+export function DutyOption({ duty, selected, onToggle }: Props) {
   return (
     <Pressable
-      accessibilityRole="radio"
+      accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
-      accessibilityLabel={`${role.name}, ${role.description}`}
-      onPress={onSelect}
+      accessibilityLabel={`${duty.name}, ${duty.description}`}
+      onPress={onToggle}
       style={[styles.card, selected && styles.cardSelected]}
     >
-      <View style={[styles.radio, selected && styles.radioSelected]} />
-      <View style={styles.texts}>
-        <Text style={styles.title}>{role.name}</Text>
-        <Text style={styles.sub}>{role.description}</Text>
+      <View style={[styles.box, selected && styles.boxSelected]}>
+        {selected && <CheckIcon size={11} />}
       </View>
-      {role.receivesCrisisAlert && <Badge label="위기 알림" tone="alert" />}
+      <View style={styles.texts}>
+        <Text style={styles.title}>{duty.name}</Text>
+        <Text style={styles.sub}>{duty.description}</Text>
+      </View>
+      {duty.receivesCrisisAlert && <Badge label="위기 알림" tone="alert" />}
     </Pressable>
   );
 }
@@ -48,16 +52,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 12,
   },
-  radio: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+  box: {
+    width: 17,
+    height: 17,
+    borderRadius: 4,
     borderWidth: 1.5,
     borderColor: colors.ink4,
     backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  radioSelected: {
-    borderWidth: 5,
+  boxSelected: {
+    backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   texts: { flex: 1, gap: 2 },

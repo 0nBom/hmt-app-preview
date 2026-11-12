@@ -16,9 +16,16 @@ export const colors = {
   scannerAccent: '#D8E86A',
   scannerSuccess: '#5FD39B',
 
+  lime: '#D6E87A',
+  limeSoft: '#F3F7DF',
+  limeLine: '#8FA235',
+  limeInk: '#4E5B12',
+
   danger: '#D64545',
   crisis: '#B3372B',
   crisisLine: '#C4453A',
+  crisisSoft: '#FBE4E1',
+  crisisBorder: '#F0D2CE',
 
   /** 학생 사진 자리(사진이 없을 때 포함) */
   photoBg: '#DDE7E4',

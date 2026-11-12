@@ -9,6 +9,7 @@ import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { MY_CLASSES, RECENT_STUDENTS, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
+import { toStudentParams } from '@/features/students/student';
 
 const GUTTER = 20;
 
@@ -89,7 +90,12 @@ export default function HomeScreen() {
                   key={s.id}
                   accessibilityRole="button"
                   accessibilityLabel={`${s.name} 기록하기`}
-                  onPress={() => goRecord({ student: s.id })}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/observation/[studentId]',
+                      params: toStudentParams(s),
+                    })
+                  }
                   style={({ pressed }) => [styles.student, pressed && styles.pressedFade]}
                 >
                   <View style={styles.avatar}>

@@ -12,16 +12,16 @@ type Tone = 'strong' | 'ok' | 'muted';
 
 /** 직무 신청 3/3: 관리자 승인 대기 */
 export default function PendingScreen() {
-  const { role } = useOnboarding();
+  const { duties, receivesCrisisAlert } = useOnboarding();
 
   const rows: { label: string; value: string; tone: Tone }[] = [
-    { label: '신청 직무', value: role.name, tone: 'strong' },
+    { label: '신청 직무', value: duties.map((d) => d.name).join(', '), tone: 'strong' },
     { label: '학교 계정', value: '확인됨', tone: 'ok' },
     { label: '등록 기기', value: '이 폰', tone: 'ok' },
     {
       label: '위기 알림 연락처',
-      value: role.receivesCrisisAlert ? '입력함' : '해당 없음',
-      tone: role.receivesCrisisAlert ? 'ok' : 'muted',
+      value: receivesCrisisAlert ? '입력함' : '해당 없음',
+      tone: receivesCrisisAlert ? 'ok' : 'muted',
     },
   ];
 

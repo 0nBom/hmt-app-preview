@@ -20,7 +20,7 @@ const HINT: Record<BioState, string> = {
 
 /** 앱 잠금 해제 (지문/얼굴/PIN) */
 export default function UnlockScreen() {
-  const { role } = useOnboarding();
+  const { duties } = useOnboarding();
   const [bio, setBio] = useState<BioState>('idle');
   const [notice, setNotice] = useState<string | null>(null);
   const pulse = useRef(new Animated.Value(0)).current;
@@ -74,7 +74,13 @@ export default function UnlockScreen() {
         <Text style={styles.name} accessibilityRole="header">
           {STAFF_NAME} 선생님
         </Text>
-        <Badge label={role.name} tone="role" />
+        {duties.length > 0 && (
+          <View style={styles.badges}>
+            {duties.map((d) => (
+              <Badge key={d.code} label={d.name} tone="role" />
+            ))}
+          </View>
+        )}
 
         <View style={styles.bioWrap}>
           <Animated.View
@@ -104,6 +110,7 @@ const BIO = 84;
 const styles = StyleSheet.create({
   center: { alignItems: 'center', paddingTop: 48 },
   name: { fontSize: 20, fontWeight: '700', letterSpacing: -0.5, marginBottom: 8 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   bioWrap: { marginTop: 30, width: BIO, height: BIO, alignItems: 'center', justifyContent: 'center' },
   ring: {
     position: 'absolute',
