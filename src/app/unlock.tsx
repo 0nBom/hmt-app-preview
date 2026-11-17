@@ -23,7 +23,7 @@ export default function UnlockScreen() {
   const { duties } = useOnboarding();
   const [bio, setBio] = useState<BioState>('idle');
   const [notice, setNotice] = useState<string | null>(null);
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
