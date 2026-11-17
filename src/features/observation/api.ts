@@ -79,27 +79,63 @@ export function createObservation(
   studentInfo: { name: string; reference: string },
 ): Promise<ObservationRecord> {
   if (!isApiConfigured) return Promise.resolve(demoCreate(input, studentInfo));
-  return apiPost<ObservationRecord>('/api/observations', input);
+  return apiPost<RawRecord>('/api/observations', input).then(toRecord);
 }
 
 /** POST /api/observations/{id} — 최초 저장 후 5분 안에만 고칠 수 있다. */
 export function editObservation(id: string, input: ObservationEdit): Promise<ObservationRecord> {
   if (!isApiConfigured) return Promise.resolve(demoEdit(id, input));
-  return apiPost<ObservationRecord>(`/api/observations/${encodeURIComponent(id)}`, input);
+  return apiPost<RawRecord>(`/api/observations/${encodeURIComponent(id)}`, input).then(toRecord);
 }
 
 /** GET /api/observations/{id} */
 export function fetchObservation(id: string): Promise<ObservationRecord> {
   if (!isApiConfigured) return Promise.resolve(demoGet(id));
-  return apiGet<ObservationRecord>(`/api/observations/${encodeURIComponent(id)}`);
+  return apiGet<RawRecord>(`/api/observations/${encodeURIComponent(id)}`).then(toRecord);
 }
 
-/** GET /api/observations — 내 기록, 기본 최근 30일 */
+/** GET /api/observations — 내 기록, 최근 30일. `before`는 앞 페이지의 next_cursor. */
 export function fetchMyObservations(before?: string): Promise<ObservationPage> {
   if (!isApiConfigured) return Promise.resolve(demoList());
-  const q = new URLSearchParams({ limit: '30' });
+  const q = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (before) q.set('before', before);
-  return apiGet<ObservationPage>(`/api/observations?${q}`);
+  return apiGet<RawPage>(`/api/observations?${q}`).then((p) => ({
+    observations: (p.observations ?? []).map(toRecord),
+    next_cursor: p.next_cursor ?? null,
+    has_more: p.has_more ?? p.next_cursor != null,
+  }));
+}
+
+const PAGE_SIZE = 30;
+const EDIT_WINDOW_MS = 5 * 60 * 1000;
+
+type RawRecord = Pick<ObservationRecord, 'id' | 'student_id' | 'created_at'> & Partial<ObservationRecord>;
+type RawPage = { observations?: RawRecord[]; next_cursor?: string | null; has_more?: boolean };
+
+/**
+ * 서버 응답을 화면에서 쓰는 모양으로 맞춘다.
+ * hmt-backend main 은 아직 id·student_id·category·content·created_at 만 주므로(고치기 API 없음)
+ * 빠진 값은 "고칠 수 없는 분류·본문 기록"으로 채운다.
+ */
+function toRecord(r: RawRecord): ObservationRecord {
+  const editable = r.version != null;
+  return {
+    student: null,
+    category: null,
+    content: null,
+    intensity: null,
+    location: null,
+    memo: null,
+    support_status: null,
+    ...r,
+    version: r.version ?? 0,
+    editable_until:
+      r.editable_until ?? new Date(Date.parse(r.created_at) + EDIT_WINDOW_MS).toISOString(),
+    can_edit: editable && !!r.can_edit,
+    format: r.format ?? 'legacy',
+    observations: r.observations ?? [],
+    strengths: r.strengths ?? [],
+  };
 }
 
 /** request_id 용 UUID v4. 중복 요청 구분용이라 보안 난수가 아니어도 된다. */

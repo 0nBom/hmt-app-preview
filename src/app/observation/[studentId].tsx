@@ -40,6 +40,7 @@ import {
 } from '@/features/observation/catalog';
 import { CodeButton, Pill, StrengthButton } from '@/features/observation/Choice';
 import { useObservationCatalog } from '@/features/observation/useObservationCatalog';
+import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { useObservationRecord } from '@/features/observation/useObservationRecord';
 import { StudentHeader } from '@/features/students/StudentHeader';
 import { useStudentParams, type StudentRef } from '@/features/students/student';
@@ -170,6 +171,8 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
   });
   const [peek, setPeek] = useState<ObservationCode | null>(null);
   const { save, saving, error } = useSave(student, initial);
+  const left = useEditCountdown(initial);
+  const expired = !!initial && left === 0;
 
   // 서버 코드표에 있는 영역만 탭으로 보여준다 (학교급별 노출 항목)
   const byCategory = useMemo(() => {
@@ -322,11 +325,11 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
         </Row>
       </ScrollView>
 
-      <Footer error={error} summary={summary}>
+      <Footer error={error} summary={summary} editLeft={initial ? left : null}>
         <Button
           label={saving ? '저장 중…' : initial ? '고친 내용 저장' : '기록 저장'}
           onPress={submit}
-          disabled={codes.length === 0 || saving}
+          disabled={codes.length === 0 || saving || expired}
         />
       </Footer>
     </>
@@ -338,7 +341,8 @@ function TextForm({ student, initial }: FormProps) {
   const [category, setCategory] = useState<Category | null>(initial?.category ?? null);
   const [content, setContent] = useState(initial?.content ?? '');
   const { save, saving, error } = useSave(student, initial);
-  const canSave = !!category && content.trim().length > 0 && !saving;
+  const left = useEditCountdown(initial);
+  const canSave = !!category && content.trim().length > 0 && !saving && !(initial && left === 0);
 
   return (
     <>
@@ -380,7 +384,7 @@ function TextForm({ student, initial }: FormProps) {
         />
       </ScrollView>
 
-      <Footer error={error} summary={category ? null : '영역을 골라주세요'}>
+      <Footer error={error} summary={category ? null : '영역을 골라주세요'} editLeft={initial ? left : null}>
         <Button
           label={saving ? '저장 중…' : initial ? '고친 내용 저장' : '기록 저장'}
           onPress={() => category && save({ category, content: content.trim() })}
@@ -411,9 +415,30 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Footer({ error, summary, children }: { error: string | null; summary: string | null; children: ReactNode }) {
+function Footer({
+  error,
+  summary,
+  editLeft,
+  children,
+}: {
+  error: string | null;
+  summary: string | null;
+  /** 고치기일 때 남은 초. 새 기록이면 null */
+  editLeft: number | null;
+  children: ReactNode;
+}) {
   return (
     <View style={styles.footer}>
+      {editLeft != null && !error && (
+        <Text
+          style={[styles.editLeft, editLeft === 0 && styles.errorText]}
+          accessibilityLiveRegion="polite"
+        >
+          {editLeft > 0
+            ? `${formatLeft(editLeft)} 안에 저장해야 고칠 수 있어요`
+            : '저장하고 5분이 지나 더 고칠 수 없어요.'}
+        </Text>
+      )}
       {error ? (
         <Text style={styles.errorText} accessibilityRole="alert">
           {error}
@@ -542,5 +567,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   summary: { fontSize: 12, color: colors.ink2, textAlign: 'center' },
+  editLeft: { fontSize: 12.5, fontWeight: '700', color: colors.primaryInk, textAlign: 'center', fontVariant: ['tabular-nums'] },
   errorText: { fontSize: 12.5, color: colors.danger, textAlign: 'center' },
 });
