@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,15 +7,33 @@ import { AppHeader } from '@/components/AppHeader';
 import { AlertIcon, ChevronRightIcon, FaceFindIcon, SearchIcon, UserIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import { MY_CLASSES, RECENT_STUDENTS, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
+import { MY_CLASSES, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
+import { recentStudents } from '@/features/home/recentStudents';
+import { fetchMyObservations } from '@/features/observation/api';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { toStudentParams } from '@/features/students/student';
+import { useAsync } from '@/lib/useAsync';
 
 const GUTTER = 20;
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
   const goRecord = (params?: Record<string, string>) => router.push({ pathname: '/record', params });
+
+  // 내 기록에서 최근 학생을 고른다. 기록하고 홈으로 돌아올 때마다 새로 불러온다.
+  const mine = useAsync('my-observations', () => fetchMyObservations(), () => '');
+  const { reload } = mine;
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
+  const recent = mine.state === 'ready' ? recentStudents(mine.data.observations) : [];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -83,29 +101,31 @@ export default function HomeScreen() {
             </View>
           </Section>
 
-          <Section title="최근 기록한 학생">
-            <View style={styles.students}>
-              {RECENT_STUDENTS.map((s) => (
-                <Pressable
-                  key={s.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${s.name} 기록하기`}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/observation/[studentId]',
-                      params: toStudentParams(s),
-                    })
-                  }
-                  style={({ pressed }) => [styles.student, pressed && styles.pressedFade]}
-                >
-                  <View style={styles.avatar}>
-                    <UserIcon color={colors.blue} />
-                  </View>
-                  <Text style={styles.studentName}>{s.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </Section>
+          {recent.length > 0 && (
+            <Section title="최근 기록한 학생">
+              <View style={styles.students}>
+                {recent.map((s) => (
+                  <Pressable
+                    key={s.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${s.name} 기록하기`}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/observation/[studentId]',
+                        params: toStudentParams(s),
+                      })
+                    }
+                    style={({ pressed }) => [styles.student, pressed && styles.pressedFade]}
+                  >
+                    <View style={styles.avatar}>
+                      <UserIcon color={colors.blue} />
+                    </View>
+                    <Text style={styles.studentName}>{s.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Section>
+          )}
 
           {SUPPORT_UPDATE_COUNT > 0 && (
             <Pressable

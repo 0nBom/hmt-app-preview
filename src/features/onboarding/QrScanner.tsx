@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
@@ -13,7 +13,7 @@ const FRAME = 92;
  * 실제 구현 시 expo-camera 의 CameraView + onBarcodeScanned 로 교체한다.
  */
 export function QrScanner({ state }: { state: ScanState }) {
-  const line = useRef(new Animated.Value(0)).current;
+  const [line] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (state !== 'scanning') {

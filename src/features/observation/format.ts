@@ -44,8 +44,17 @@ export function recordLabels(r: ObservationRecord): string {
     .join(', ');
 }
 
-export const SUPPORT_BADGE: Record<NonNullable<SupportStatus> | 'NONE', { label: string; tone: 'gray' | 'blue' | 'green' }> = {
-  NONE: { label: '전달됨', tone: 'gray' },
-  IN_SUPPORT: { label: '지원 중', tone: 'blue' },
-  CLOSED: { label: '마무리', tone: 'green' },
+type Tone = 'gray' | 'blue' | 'green';
+type BadgeInfo = { label: string; tone: Tone; description: string };
+
+/** 7. 내 기록 상태 피드백. 백엔드 지원 상태 연동 전에는 모두 '전달됨'이다. */
+export const SUPPORT_BADGE: Record<NonNullable<SupportStatus> | 'NONE', BadgeInfo> = {
+  NONE: { label: '전달됨', tone: 'gray', description: '지원팀에 기록이 전달됐어요.' },
+  IN_SUPPORT: { label: '지원 중', tone: 'blue', description: '지원팀이 살펴보고 있어요.' },
+  CLOSED: { label: '마무리', tone: 'green', description: '지원이 마무리됐어요.' },
 };
+
+/** 모르는 상태 값이 와도 '전달됨'으로 보여준다. */
+export function supportBadge(status: SupportStatus | string | null | undefined): BadgeInfo {
+  return (status && SUPPORT_BADGE[status as keyof typeof SUPPORT_BADGE]) || SUPPORT_BADGE.NONE;
+}

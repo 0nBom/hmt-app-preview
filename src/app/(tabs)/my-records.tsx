@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
@@ -12,9 +12,17 @@ import {
   fetchMyObservations,
   fetchObservation,
   observationErrorMessage,
+  type ObservationPage,
   type ObservationRecord,
 } from '@/features/observation/api';
-import { recordCodes, recordDate, recordLabels, SUPPORT_BADGE } from '@/features/observation/format';
+import {
+  recordCodes,
+  recordDate,
+  recordLabels,
+  SUPPORT_BADGE,
+  supportBadge,
+} from '@/features/observation/format';
+import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { useAsync } from '@/lib/useAsync';
 
 /** 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를 보여준다) */
@@ -26,10 +34,19 @@ export default function MyRecordsScreen() {
   const savedRecord = useAsync(saved ? `observation:${saved}` : null, () => fetchObservation(saved!), (e) =>
     observationErrorMessage(e, '저장한 기록을 불러오지 못했어요.'),
   );
+  const more = useMorePages();
 
-  // 탭에 돌아올 때마다(저장·수정 후 포함) 새로 불러온다
   const { reload: reloadList } = list;
   const { reload: reloadSaved } = savedRecord;
+  const { reset: resetMore } = more;
+  const [pulled, setPulled] = useState(false);
+  const refresh = useCallback(() => {
+    resetMore();
+    reloadList();
+    reloadSaved();
+  }, [resetMore, reloadList, reloadSaved]);
+
+  // 탭에 돌아올 때마다(저장·수정 후 포함) 새로 불러온다
   const firstFocus = useRef(true);
   useFocusEffect(
     useCallback(() => {
@@ -37,17 +54,42 @@ export default function MyRecordsScreen() {
         firstFocus.current = false;
         return;
       }
-      reloadList();
-      reloadSaved();
-    }, [reloadList, reloadSaved]),
+      setPulled(false);
+      refresh();
+    }, [refresh]),
   );
+
+  const firstPage = list.state === 'ready' ? list.data : null;
+  const records = firstPage ? dedupe([firstPage, ...more.pages]) : [];
+  const lastPage = more.pages.at(-1) ?? firstPage;
+
+  // 단건 조회가 안 되는 서버(GET /api/observations/{id} 없음)면 목록에서 찾는다
+  const savedData =
+    savedRecord.state === 'ready'
+      ? savedRecord.data
+      : savedRecord.state === 'error'
+        ? records.find((r) => r.id === saved)
+        : undefined;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.frame}>
         {!saved && <AppHeader />}
-        <ScrollView contentContainerStyle={styles.scroll}>
-          {savedRecord.state === 'ready' && <SavedPanel record={savedRecord.data} />}
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={
+            <RefreshControl
+              refreshing={pulled && list.state === 'ready' && list.refreshing}
+              onRefresh={() => {
+                setPulled(true);
+                refresh();
+              }}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
+        >
+          {savedData && <SavedPanel record={savedData} />}
 
           <View style={styles.body}>
             <View style={styles.head}>
@@ -57,11 +99,11 @@ export default function MyRecordsScreen() {
               <Text style={styles.headHint}>최근 30일</Text>
             </View>
 
-            {list.state === 'ready' ? (
-              list.data.observations.length === 0 ? (
+            {firstPage ? (
+              records.length === 0 ? (
                 <Text style={styles.empty}>최근 30일 동안 남긴 기록이 없어요.</Text>
               ) : (
-                list.data.observations.map((r) => <RecordRow key={r.id} record={r} />)
+                records.map((r) => <RecordRow key={r.id} record={r} />)
               )
             ) : list.state === 'error' ? (
               <View style={styles.center}>
@@ -72,9 +114,21 @@ export default function MyRecordsScreen() {
               <ActivityIndicator style={styles.loading} color={colors.primary} />
             )}
 
-            <Text style={styles.foot}>
-              ‘지원 중’은 지원팀이 살펴보고 있다는 뜻이에요. 구체적인 지원 내용은 학생 보호를 위해 보이지 않아요.
-            </Text>
+            {lastPage?.has_more && lastPage.next_cursor && (
+              <View style={styles.center}>
+                {more.error && <Text style={styles.error}>{more.error}</Text>}
+                {more.loading ? (
+                  <ActivityIndicator color={colors.primary} />
+                ) : (
+                  <LinkButton
+                    label={more.error ? '다시 시도' : '이전 기록 더 보기'}
+                    onPress={() => more.load(lastPage.next_cursor!)}
+                  />
+                )}
+              </View>
+            )}
+
+            <StatusLegend />
           </View>
         </ScrollView>
       </View>
@@ -82,23 +136,79 @@ export default function MyRecordsScreen() {
   );
 }
 
+/** "더 보기"로 불러온 다음 페이지들. 새로고침하면 비운다. */
+function useMorePages() {
+  const [pages, setPages] = useState<ObservationPage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 새로고침 뒤에 늦게 도착한 이전 응답은 버린다
+  const generation = useRef(0);
+
+  const reset = useCallback(() => {
+    generation.current += 1;
+    setPages([]);
+    setLoading(false);
+    setError(null);
+  }, []);
+
+  const load = (cursor: string) => {
+    if (loading) return;
+    const gen = generation.current;
+    setLoading(true);
+    setError(null);
+    fetchMyObservations(cursor).then(
+      (page) => {
+        if (gen !== generation.current) return;
+        setPages((p) => [...p, page]);
+        setLoading(false);
+      },
+      (e) => {
+        if (gen !== generation.current) return;
+        setError(observationErrorMessage(e, '이전 기록을 불러오지 못했어요.'));
+        setLoading(false);
+      },
+    );
+  };
+
+  return { pages, loading, error, load, reset };
+}
+
+function dedupe(pages: ObservationPage[]): ObservationRecord[] {
+  const seen = new Set<string>();
+  return pages
+    .flatMap((p) => p.observations)
+    .filter((r) => !seen.has(r.id) && (seen.add(r.id), true));
+}
+
+function openEdit(record: ObservationRecord) {
+  // 서버의 reference 는 학번(예: 20312)이라 학년·반을 알 수 없다. 시연 데이터의 "2-3" 형식일 때만 쓴다.
+  const [, grade, classNo] = /^(\d+)-(\d+)$/.exec(record.student?.reference ?? '') ?? [];
+  router.push({
+    pathname: '/observation/[studentId]',
+    params: {
+      studentId: record.student_id,
+      name: record.student?.display_name ?? '학생',
+      ...(grade && { grade }),
+      ...(classNo && { classNo }),
+      edit: record.id,
+    },
+  });
+}
+
 function SavedPanel({ record }: { record: ObservationRecord }) {
   const name = record.student?.display_name ?? '학생';
   const strengths = record.format === 'coded' && record.observations.length > 0 ? record.strengths.length : 0;
-  // 서버의 reference 는 학번(예: 20312)이라 학년·반을 알 수 없다. 시연 데이터의 "2-3" 형식일 때만 쓴다.
+  const left = useEditCountdown(record);
   const [, grade, classNo] = /^(\d+)-(\d+)$/.exec(record.student?.reference ?? '') ?? [];
 
-  const edit = () =>
-    router.push({
-      pathname: '/observation/[studentId]',
-      params: {
-        studentId: record.student_id,
-        name,
-        ...(grade && { grade }),
-        ...(classNo && { classNo }),
-        edit: record.id,
-      },
+  const next = () => {
+    // 저장 완료는 한 번만 보여준다. 탭으로 돌아왔을 때는 목록만 보이게 한다.
+    router.setParams({ saved: undefined });
+    router.navigate({
+      pathname: '/record',
+      params: grade && classNo ? { classroom: `${grade}학년 ${classNo}반` } : {},
     });
+  };
 
   return (
     <View style={styles.saved}>
@@ -110,15 +220,22 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
       </Text>
       <Text style={styles.savedBody}>
         {name} 학생 · {recordLabels(record)}
-        {'\n'}
-        {strengths > 0 && `강점 ${strengths}개 함께 기록 · `}
-        {record.can_edit ? '5분 안에 고칠 수 있어요.' : '고칠 수 있는 시간이 지났어요.'}
+        {strengths > 0 && `\n강점 ${strengths}개 함께 기록`}
+      </Text>
+      <Text
+        style={[styles.savedTimer, left === 0 && styles.savedTimerOff]}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={
+          left > 0 ? `${Math.ceil(left / 60)}분 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'
+        }
+      >
+        {left > 0 ? `${formatLeft(left)} 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'}
       </Text>
       <View style={styles.savedActions}>
-        {record.can_edit && (
+        {left > 0 && (
           <Pressable
             accessibilityRole="button"
-            onPress={edit}
+            onPress={() => openEdit(record)}
             style={({ pressed }) => [styles.outline, pressed && styles.outlinePressed]}
           >
             <Text style={styles.outlineLabel}>고치기</Text>
@@ -126,12 +243,7 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
         )}
         <Pressable
           accessibilityRole="button"
-          onPress={() =>
-            router.navigate({
-              pathname: '/record',
-              params: grade && classNo ? { classroom: `${grade}학년 ${classNo}반` } : {},
-            })
-          }
+          onPress={next}
           style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
         >
           <Text style={styles.primaryLabel}>같은 반 다른 학생</Text>
@@ -142,11 +254,20 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
 }
 
 function RecordRow({ record }: { record: ObservationRecord }) {
-  const badge = SUPPORT_BADGE[record.support_status ?? 'NONE'];
+  const badge = supportBadge(record.support_status);
+  const left = useEditCountdown(record);
   const title = [record.student?.display_name ?? '학생', record.student?.reference].filter(Boolean).join(' · ');
   const line = `${recordDate(record.created_at)} · ${recordCodes(record)}`;
+  const editable = left > 0;
+
   return (
-    <View style={styles.row} accessible accessibilityLabel={`${title}. ${line}. ${badge.label}`}>
+    <Pressable
+      disabled={!editable}
+      onPress={() => openEdit(record)}
+      accessibilityRole={editable ? 'button' : undefined}
+      accessibilityLabel={`${title}. ${line}. ${badge.label}${editable ? '. 눌러서 고치기' : ''}`}
+      style={({ pressed }) => [styles.row, editable && styles.rowEditable, pressed && styles.rowPressed]}
+    >
       <View style={styles.flex}>
         <Text style={styles.rowTitle} numberOfLines={1}>
           {title}
@@ -154,10 +275,32 @@ function RecordRow({ record }: { record: ObservationRecord }) {
         <Text style={styles.rowSub} numberOfLines={1}>
           {line}
         </Text>
+        {editable && <Text style={styles.rowEdit}>고치기 · {formatLeft(left)} 남음 ›</Text>}
       </View>
-      <View style={[styles.badge, styles[`badge_${badge.tone}`]]}>
-        <Text style={[styles.badgeText, styles[`badgeText_${badge.tone}`]]}>{badge.label}</Text>
-      </View>
+      <StatusBadge tone={badge.tone} label={badge.label} />
+    </Pressable>
+  );
+}
+
+function StatusBadge({ tone, label }: { tone: 'gray' | 'blue' | 'green'; label: string }) {
+  return (
+    <View style={[styles.badge, styles[`badge_${tone}`]]}>
+      <Text style={[styles.badgeText, styles[`badgeText_${tone}`]]}>{label}</Text>
+    </View>
+  );
+}
+
+/** 상태 3단계 안내 */
+function StatusLegend() {
+  return (
+    <View style={styles.legend}>
+      {Object.values(SUPPORT_BADGE).map((b) => (
+        <View key={b.label} style={styles.legendRow}>
+          <StatusBadge tone={b.tone} label={b.label} />
+          <Text style={styles.legendText}>{b.description}</Text>
+        </View>
+      ))}
+      <Text style={styles.foot}>구체적인 지원 내용은 학생 보호를 위해 보이지 않아요.</Text>
     </View>
   );
 }
@@ -189,6 +332,8 @@ const styles = StyleSheet.create({
   },
   savedTitle: { fontSize: 21, fontWeight: '700', marginTop: 16 },
   savedBody: { fontSize: 13, lineHeight: 21, color: colors.ink2, textAlign: 'center', marginTop: 10 },
+  savedTimer: { fontSize: 13, fontWeight: '700', color: colors.primaryInk, marginTop: 6, fontVariant: ['tabular-nums'] },
+  savedTimerOff: { color: colors.ink3, fontWeight: '400' },
   savedActions: { flexDirection: 'row', gap: 8, alignSelf: 'stretch', marginTop: 20 },
   outline: {
     flex: 1,
@@ -233,7 +378,10 @@ const styles = StyleSheet.create({
   },
   rowTitle: { fontSize: 15, fontWeight: '700' },
   rowSub: { fontSize: 12, color: colors.ink2, marginTop: 4 },
-  badge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 },
+  rowEditable: { borderColor: colors.primary },
+  rowPressed: { backgroundColor: colors.bg },
+  rowEdit: { fontSize: 12, fontWeight: '700', color: colors.primaryInk, marginTop: 6, fontVariant: ['tabular-nums'] },
+  badge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6, minWidth: 58, alignItems: 'center' },
   badge_gray: { backgroundColor: '#EDF0EF' },
   badge_blue: { backgroundColor: colors.blueSoft },
   badge_green: { backgroundColor: colors.primarySoft },
@@ -242,5 +390,8 @@ const styles = StyleSheet.create({
   badgeText_blue: { color: colors.blueInk },
   badgeText_green: { color: colors.primaryInk },
 
-  foot: { fontSize: 11.5, lineHeight: 18, color: colors.ink2, marginTop: 6 },
+  legend: { gap: 8, marginTop: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  legendText: { fontSize: 12, color: colors.ink2, flex: 1 },
+  foot: { fontSize: 11.5, lineHeight: 18, color: colors.ink3, marginTop: 2 },
 });
