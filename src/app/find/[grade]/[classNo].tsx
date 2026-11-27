@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { memo, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,10 +13,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackHeader } from '@/components/BackHeader';
+import { openRecord } from '@/features/record/openRecord';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH } from '@/constants/theme';
 import { fetchClassRoster } from '@/features/students/api';
 import type { Student } from '@/features/students/types';
+import { studentErrorMessage } from '@/features/students/errors';
 import { useAsync } from '@/features/students/useAsync';
 import { usePreventCapture } from '@/features/students/usePreventCapture';
 
@@ -59,7 +61,7 @@ export default function ClassPhotosScreen() {
         <View style={[styles.colorBar, { backgroundColor: r?.gradeColor ?? colors.primary }]} />
         <BackHeader
           title={`${grade}학년 ${classNo}반`}
-          subtitle={r ? `${r.department} · ${r.students.length}명` : ' '}
+          subtitle={r ? [r.department, `${r.students.length}명`].filter(Boolean).join(' · ') : ' '}
           right={
             <Pressable
               accessibilityRole="button"
@@ -99,7 +101,7 @@ export default function ClassPhotosScreen() {
         {roster.loading && !r ? (
           <ActivityIndicator style={styles.loading} color={colors.primary} />
         ) : roster.error ? (
-          <Text style={styles.error}>학생 사진을 불러오지 못했어요.</Text>
+          <Text style={styles.error}>{studentErrorMessage(roster.error, '학생 사진을 불러오지 못했어요.')}</Text>
         ) : (
           <FlatList
             data={students}
@@ -112,7 +114,19 @@ export default function ClassPhotosScreen() {
               <StudentCard
                 student={item}
                 width={cardWidth}
-                onPress={() => router.push({ pathname: '/record', params: { student: item.id } })}
+                onPress={() =>
+                  // 관찰 기록 저장은 학년·반·번호·이름으로 학생을 찾으므로 모두 넘긴다
+                  openRecord({
+                    student: {
+                      studentId: item.id,
+                      name: item.name,
+                      grade: String(grade),
+                      classNo: String(classNo),
+                      number: String(item.number),
+                      ...(r?.gradeColor && { uniform: r.gradeColor }),
+                    },
+                  })
+                }
               />
             )}
             ListEmptyComponent={<Text style={styles.empty}>찾는 학생이 없어요.</Text>}
