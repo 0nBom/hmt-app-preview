@@ -6,7 +6,6 @@ import { getDuties, type Duty, type DutyCode } from '@/constants/duties';
 export const STAFF_NAME = '[교직원 이름]';
 
 type OnboardingState = {
-  deviceRegistered: boolean;
   dutyCodes: DutyCode[];
   /** 담임교사 학급. 입력 중인 값이라 문자열로 둔다. */
   grade: string;
@@ -16,13 +15,14 @@ type OnboardingState = {
   phone: string;
   extension: string;
   privacyAgreed: boolean;
+  /** 위기 연락처가 서버에 저장됐는지. 직무 승인 전에는 서버가 막아(FORBIDDEN) false 로 남는다. */
+  contactSaved: boolean;
 };
 
 type OnboardingContextValue = OnboardingState & {
   duties: Duty[];
   /** 고른 직무 중 하나라도 위기 알림을 받으면 true */
   receivesCrisisAlert: boolean;
-  setDeviceRegistered: (v: boolean) => void;
   toggleDuty: (code: DutyCode) => void;
   setGrade: (v: string) => void;
   setClassNo: (v: string) => void;
@@ -30,11 +30,11 @@ type OnboardingContextValue = OnboardingState & {
   setPhone: (v: string) => void;
   setExtension: (v: string) => void;
   setPrivacyAgreed: (v: boolean) => void;
+  setContactSaved: (v: boolean) => void;
   reset: () => void;
 };
 
 const initialState: OnboardingState = {
-  deviceRegistered: false,
   dutyCodes: [],
   grade: '',
   classNo: '',
@@ -42,6 +42,7 @@ const initialState: OnboardingState = {
   phone: '',
   extension: '',
   privacyAgreed: true,
+  contactSaved: false,
 };
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
@@ -56,7 +57,6 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       ...state,
       duties,
       receivesCrisisAlert: duties.some((d) => d.receivesCrisisAlert),
-      setDeviceRegistered: (deviceRegistered) => patch({ deviceRegistered }),
       toggleDuty: (code) =>
         setState((s) => ({
           ...s,
@@ -71,6 +71,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       setPhone: (phone) => patch({ phone }),
       setExtension: (extension) => patch({ extension }),
       setPrivacyAgreed: (privacyAgreed) => patch({ privacyAgreed }),
+      setContactSaved: (contactSaved) => patch({ contactSaved }),
       reset: () => setState(initialState),
     };
   }, [state]);

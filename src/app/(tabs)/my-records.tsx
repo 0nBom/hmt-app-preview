@@ -23,6 +23,8 @@ import {
   supportBadge,
 } from '@/features/observation/format';
 import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
+import { openRecord } from '@/features/record/openRecord';
+import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 
 /** 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를 보여준다) */
@@ -63,7 +65,7 @@ export default function MyRecordsScreen() {
   const records = firstPage ? dedupe([firstPage, ...more.pages]) : [];
   const lastPage = more.pages.at(-1) ?? firstPage;
 
-  // 단건 조회가 안 되는 서버(GET /api/observations/{id} 없음)면 목록에서 찾는다
+  // 서버에 단건 조회(GET /api/observations/{id})가 없어 앱 밖에서 저장한 기록이면 목록에서 찾는다
   const savedData =
     savedRecord.state === 'ready'
       ? savedRecord.data
@@ -204,10 +206,7 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
   const next = () => {
     // 저장 완료는 한 번만 보여준다. 탭으로 돌아왔을 때는 목록만 보이게 한다.
     router.setParams({ saved: undefined });
-    router.navigate({
-      pathname: '/record',
-      params: grade && classNo ? { classroom: `${grade}학년 ${classNo}반` } : {},
-    });
+    openRecord(grade && classNo ? { classroom: `${grade}학년 ${classNo}반` } : {});
   };
 
   return (
@@ -222,15 +221,18 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
         {name} 학생 · {recordLabels(record)}
         {strengths > 0 && `\n강점 ${strengths}개 함께 기록`}
       </Text>
-      <Text
-        style={[styles.savedTimer, left === 0 && styles.savedTimerOff]}
-        accessibilityLiveRegion="polite"
-        accessibilityLabel={
-          left > 0 ? `${Math.ceil(left / 60)}분 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'
-        }
-      >
-        {left > 0 ? `${formatLeft(left)} 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'}
-      </Text>
+      {/* 서버에는 고치기 API 가 없어 시연 모드에서만 고칠 수 있는 시간을 보여준다 */}
+      {!isApiConfigured && (
+        <Text
+          style={[styles.savedTimer, left === 0 && styles.savedTimerOff]}
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={
+            left > 0 ? `${Math.ceil(left / 60)}분 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'
+          }
+        >
+          {left > 0 ? `${formatLeft(left)} 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'}
+        </Text>
+      )}
       <View style={styles.savedActions}>
         {left > 0 && (
           <Pressable
