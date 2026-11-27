@@ -43,8 +43,8 @@ export default function ChangePasswordScreen() {
       setLoginId(null);
       router.replace({ pathname: '/login', params: { notice: 'password-changed' } });
     } catch (err) {
-      if (isAuthError(err)) router.replace('/login');
-      else setError(changePasswordErrorMessage(err));
+      // 세션이 끝난 오류면 AuthProvider 가 로그인 화면으로 보낸다
+      if (!isAuthError(err)) setError(changePasswordErrorMessage(err));
     } finally {
       setBusy(false);
     }

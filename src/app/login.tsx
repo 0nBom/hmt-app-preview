@@ -15,19 +15,23 @@ const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
 /** 관리자가 발급한 일회용 활성화 코드 (서버 IssuedActivationInput: 43자) */
 const ACTIVATION_CODE = /^\S{43}$/;
 
+/** 로그인 화면으로 돌아온 이유 (?notice=) */
+const NOTICES: Record<string, string> = {
+  'password-changed': '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인해주세요.',
+  // 서버는 동시 로그인을 1개만 둔다. 다른 기기에서 로그인했거나 세션이 만료되면 여기로 온다
+  'session-ended': '다른 기기에서 로그인했거나 로그인 시간이 지나 로그아웃됐어요. 다시 로그인해주세요.',
+};
+
 /**
  * 학교 계정 로그인: 아이디·비밀번호 → 패스키 → (기기 등록)
  * 계정은 관리자가 발급한다. 처음에는 받은 아이디·일회용 코드로 비밀번호를 정하고 패스키를 만든다(issued).
  */
 export default function LoginScreen() {
   const flow = useSignIn();
-  // 비밀번호를 바꾸면 서버가 모든 세션을 끝내서 여기로 돌아온다
+  // 비밀번호를 바꾸거나 다른 기기에서 로그인해 세션이 끝나면 여기로 돌아온다
   const { notice: noticeParam } = useLocalSearchParams<{ notice?: string }>();
   const notice =
-    flow.notice ??
-    (noticeParam === 'password-changed' && flow.step === 'credentials'
-      ? '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인해주세요.'
-      : null);
+    flow.notice ?? (flow.step === 'credentials' ? NOTICES[noticeParam ?? ''] ?? null : null);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');

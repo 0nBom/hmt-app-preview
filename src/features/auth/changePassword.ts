@@ -1,4 +1,4 @@
-import { ApiError, isApiConfigured, resetCsrfToken } from '@/lib/api/client';
+import { ApiError, isApiConfigured, markSignedOut } from '@/lib/api/client';
 import { authErrorMessage, passwordChangeOptions, securityActionVerify } from './api';
 import { getPasskeyAssertion } from './passkey';
 
@@ -12,7 +12,8 @@ export async function changePassword(currentPassword: string, newPassword: strin
   const { ceremony_id, publicKey } = await passwordChangeOptions(currentPassword, newPassword);
   const credential = await getPasskeyAssertion(publicKey);
   await securityActionVerify(ceremony_id, credential);
-  resetCsrfToken();
+  // 서버가 모든 세션을 끝냈다(SIGNED_OUT)
+  markSignedOut();
 }
 
 const MESSAGES: Record<string, string> = {

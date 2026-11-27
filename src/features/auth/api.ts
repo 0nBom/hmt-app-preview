@@ -19,7 +19,7 @@
  *   POST /api/security/actions/options { action: PASSWORD_CHANGE, current_password, new_password }
  *   → 패스키 서명 → POST /api/security/actions/verify → { state: SIGNED_OUT } (모든 세션 종료, 다시 로그인)
  */
-import { apiGet, apiPost, ApiError, resetCsrfToken } from '@/lib/api/client';
+import { apiGet, apiPost, ApiError, markSignedOut } from '@/lib/api/client';
 
 export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
 export type SessionNext = 'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'READY';
@@ -114,7 +114,7 @@ export async function logout(): Promise<void> {
   try {
     await apiPost('/api/auth/logout');
   } finally {
-    resetCsrfToken();
+    markSignedOut();
   }
 }
 
@@ -122,7 +122,7 @@ export async function logoutAll(): Promise<void> {
   try {
     await apiPost('/api/auth/logout-all');
   } finally {
-    resetCsrfToken();
+    markSignedOut();
   }
 }
 

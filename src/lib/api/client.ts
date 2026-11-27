@@ -51,27 +51,29 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function parse<T>(res: Response): Promise<T> {
+async function parse<T>(path: string, res: Response): Promise<T> {
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const code =
       data && typeof data === 'object' && 'code' in data && typeof data.code === 'string'
         ? data.code
         : 'HTTP_' + res.status;
-    throw new ApiError(code, res.status);
+    const error = new ApiError(code, res.status);
+    if (isAuthError(error) && !isSignInPath(path)) endSession();
+    throw error;
   }
   return data as T;
 }
 
 async function fetchCsrfToken(): Promise<string> {
   const res = await send('/api/auth/bootstrap', { method: 'GET' });
-  const { csrf_token } = await parse<{ csrf_token: string }>(res);
+  const { csrf_token } = await parse<{ csrf_token: string }>('/api/auth/bootstrap', res);
   csrfToken = csrf_token;
   return csrf_token;
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  return parse<T>(await send(path, { method: 'GET' }));
+  return parse<T>(path, await send(path, { method: 'GET' }));
 }
 
 type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -95,7 +97,7 @@ async function write<T>(
 
   try {
     // 서버는 본문 없는 쓰기 요청도 application/json 을 요구한다(JSON_REQUIRED). 빈 객체를 보낸다.
-    return await parse<T>(await send(path, { method, headers, body: JSON.stringify(body ?? {}) }));
+    return await parse<T>(path, await send(path, { method, headers, body: JSON.stringify(body ?? {}) }));
   } catch (e) {
     // flow 쿠키가 만료됐거나 바뀌었으면 토큰을 다시 받아 한 번만 재시도한다.
     if (!retried && e instanceof ApiError && e.code === 'CSRF_REJECTED') {
@@ -122,11 +124,6 @@ export function apiDelete<T>(path: string, body?: unknown, options?: WriteOption
   return write<T>('DELETE', path, body, options);
 }
 
-/** 로그아웃 뒤에는 flow 가 바뀌므로 CSRF 토큰도 버린다. */
-export function resetCsrfToken() {
-  csrfToken = null;
-}
-
 /** 다시 로그인해야 하는 오류 코드 */
 export const AUTH_ERROR_CODES = new Set([
   'AUTHENTICATION_REQUIRED',
@@ -137,4 +134,53 @@ export const AUTH_ERROR_CODES = new Set([
 
 export function isAuthError(e: unknown): boolean {
   return e instanceof ApiError && AUTH_ERROR_CODES.has(e.code);
+}
+
+// ---- 세션 종료 감지 ----
+//
+// 동시 로그인은 1개다. 다른 기기에서 로그인하면 서버가 이 기기의 세션을 파기하고,
+// 그 뒤 이 기기의 요청은 401 AUTHENTICATION_REQUIRED 등으로 돌아온다.
+// 어느 화면에서 받든 한 번만 sessionEndedHandler 를 불러 로그인 화면으로 보낸다.
+
+type SessionPhase =
+  /** 앱을 막 열었거나 로그인 중. 세션이 있는지 아직 모른다 */
+  | 'unknown'
+  /** 로그인이 끝나(READY) 학생·관찰·위기 API 를 쓰는 중 */
+  | 'active'
+  /** 로그아웃했거나 세션이 끝났다고 이미 알렸다 */
+  | 'ended';
+
+let sessionPhase: SessionPhase = 'unknown';
+let sessionEndedHandler: (() => void) | null = null;
+
+/** 로그인 과정의 API. 여기서 나는 인증 오류는 로그인 화면이 직접 처리한다. */
+function isSignInPath(path: string) {
+  return path.startsWith('/api/auth/') || path.startsWith('/api/devices/');
+}
+
+/** 로그인을 마쳤을 때(next = READY) 부른다. */
+export function markSignedIn() {
+  sessionPhase = 'active';
+}
+
+/** 직접 로그아웃했을 때 부른다. 이후의 인증 오류로 "로그아웃됐어요" 안내를 띄우지 않는다. */
+export function markSignedOut() {
+  sessionPhase = 'ended';
+  csrfToken = null;
+}
+
+export function isSessionActive() {
+  return sessionPhase === 'active';
+}
+
+/** 서버 세션이 끝났다. 처음 한 번만 handler 를 부른다. */
+export function endSession() {
+  if (sessionPhase === 'ended') return;
+  sessionPhase = 'ended';
+  csrfToken = null;
+  sessionEndedHandler?.();
+}
+
+export function setSessionEndedHandler(handler: (() => void) | null) {
+  sessionEndedHandler = handler;
 }
