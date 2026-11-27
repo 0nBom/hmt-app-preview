@@ -1,0 +1,302 @@
+import { useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+
+import { Button, LinkButton } from '@/components/Button';
+import { Screen } from '@/components/Screen';
+import { Description, Text, Title } from '@/components/Text';
+import { TextField, type TextInputRef } from '@/components/TextField';
+import { colors, radius } from '@/constants/theme';
+import { isPasskeySupported } from '@/features/auth/passkey';
+import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
+import { useSignIn } from '@/features/auth/useSignIn';
+
+const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
+/** 관리자가 발급한 일회용 활성화 코드 (서버 IssuedActivationInput: 43자) */
+const ACTIVATION_CODE = /^\S{43}$/;
+
+/**
+ * 학교 계정 로그인: 아이디·비밀번호 → 패스키 → (기기 등록)
+ * 계정은 관리자가 발급한다. 처음에는 받은 아이디·일회용 코드로 비밀번호를 정하고 패스키를 만든다(issued).
+ */
+export default function LoginScreen() {
+  const flow = useSignIn();
+  // 비밀번호를 바꾸면 서버가 모든 세션을 끝내서 여기로 돌아온다
+  const { notice: noticeParam } = useLocalSearchParams<{ notice?: string }>();
+  const notice =
+    flow.notice ??
+    (noticeParam === 'password-changed' && flow.step === 'credentials'
+      ? '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인해주세요.'
+      : null);
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  // 입력 오류는 제출을 눌러 본 단계에서만 보여준다
+  const [triedStep, setTriedStep] = useState<string | null>(null);
+  const tried = triedStep === flow.step;
+  const setTried = (on: boolean) => setTriedStep(on ? flow.step : null);
+  const passwordRef = useRef<TextInputRef>(null);
+  const codeRef = useRef<TextInputRef>(null);
+  const newPasswordRef = useRef<TextInputRef>(null);
+  const confirmRef = useRef<TextInputRef>(null);
+
+  const idError = tried && !LOGIN_ID.test(loginId.trim()) ? '아이디는 영문·숫자·._- 3~64자예요.' : undefined;
+
+  const footerError = flow.error && (
+    <Text style={styles.footerError} accessibilityRole="alert">
+      {flow.error}
+    </Text>
+  );
+  const noticeBox = notice && (
+    <View style={styles.ok}>
+      <Text style={styles.okText}>{notice}</Text>
+    </View>
+  );
+  const passkeyNote = !isPasskeySupported && (
+    <View style={styles.note}>
+      <Text style={styles.noteText}>
+        이 기기에서는 아직 패스키를 쓸 수 없어요. 앱용 패스키·기기 증명 모듈을 붙이기 전에는 웹 미리보기(npm
+        run web)에서 진행해주세요.
+      </Text>
+    </View>
+  );
+
+  switch (flow.step) {
+    case 'checking':
+      return (
+        <Screen>
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        </Screen>
+      );
+
+    case 'credentials': {
+      const submit = () => {
+        setTried(true);
+        if (!LOGIN_ID.test(loginId.trim()) || !password) return;
+        flow.signIn(loginId, password);
+      };
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button label={flow.busy ? '확인하는 중…' : '로그인'} disabled={flow.busy} onPress={submit} />
+              <LinkButton
+                label="관리자에게 받은 코드로 처음 시작하기"
+                onPress={() => {
+                  setTried(false);
+                  setPassword('');
+                  flow.goTo('issued');
+                }}
+              />
+            </>
+          }
+        >
+          <Title>학교 계정으로 로그인</Title>
+          <Description>아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.</Description>
+          {noticeBox}
+          <TextField
+            label="아이디"
+            placeholder="teacher.example"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="username"
+            textContentType="username"
+            value={loginId}
+            onChangeText={setLoginId}
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+            error={idError}
+          />
+          <TextField
+            ref={passwordRef}
+            label="비밀번호"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="current-password"
+            textContentType="password"
+            value={password}
+            onChangeText={setPassword}
+            returnKeyType="go"
+            onSubmitEditing={submit}
+            error={tried && !password ? '비밀번호를 입력해주세요.' : undefined}
+          />
+        </Screen>
+      );
+    }
+
+    case 'passkey':
+    case 'transfer': {
+      const transfer = flow.step === 'transfer';
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={
+                  flow.busy ? '확인하는 중…' : transfer ? '여기서 계속하기' : '패스키로 확인'
+                }
+                disabled={flow.busy}
+                onPress={() => flow.verifyPasskey(transfer)}
+              />
+              <LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>{transfer ? '다른 곳에 로그인되어 있어요' : '패스키로 한 번 더 확인해요'}</Title>
+          <Description>
+            {transfer
+              ? '한 번에 한 곳에서만 로그인할 수 있어요. 여기서 계속하면 패스키로 확인한 뒤 다른 곳은 로그아웃돼요.'
+              : '등록해 둔 지문·얼굴·PIN으로 확인합니다.'}
+          </Description>
+          {noticeBox}
+          {passkeyNote}
+        </Screen>
+      );
+    }
+
+    case 'register':
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '등록하는 중…' : '이 기기에 패스키 등록'}
+                disabled={flow.busy}
+                onPress={flow.registerPasskey}
+              />
+              <LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>아직 등록된 패스키가 없어요</Title>
+          <Description>
+            이 기기에 패스키를 만들어 두면 다음부터 비밀번호와 패스키로 로그인해요.{'\n'}등록이 끝나면 다시
+            로그인해야 해요.
+          </Description>
+          {noticeBox}
+          {passkeyNote}
+        </Screen>
+      );
+
+    case 'app-device':
+      return (
+        <Screen footer={<LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />}>
+          <Title>이 앱 기기를 등록해야 해요</Title>
+          <Description>
+            학생 정보는 등록된 앱 기기에서만 열려요. 앱 기기 등록에는 기기 보안 키와 App Attest·Play Integrity
+            증명이 필요해서, 해당 모듈을 붙인 개발 빌드에서 진행할 수 있어요.
+          </Description>
+        </Screen>
+      );
+
+    case 'issued': {
+      const errors = tried ? checkNewPassword('', newPassword, confirm) : {};
+      const codeBad = tried && !ACTIVATION_CODE.test(code.trim());
+      const submit = () => {
+        setTried(true);
+        const e = checkNewPassword('', newPassword, confirm);
+        if (!LOGIN_ID.test(loginId.trim()) || !ACTIVATION_CODE.test(code.trim()) || e.next || e.confirm) return;
+        flow.activateIssued({ login_id: loginId, activation_code: code, password: newPassword });
+      };
+      const back = () => {
+        setTried(false);
+        setCode('');
+        setNewPassword('');
+        setConfirm('');
+        flow.goTo('credentials');
+      };
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '진행하는 중…' : '비밀번호 정하고 패스키 만들기'}
+                disabled={flow.busy}
+                onPress={submit}
+              />
+              <LinkButton label="이미 시작했어요. 로그인할게요" onPress={back} />
+            </>
+          }
+        >
+          <Title>처음 시작하기</Title>
+          <Description>
+            관리자에게 받은 아이디와 일회용 코드를 넣고, 앞으로 쓸 비밀번호를 정해주세요.{'\n'}코드는 받은 뒤
+            30분 동안만 쓸 수 있어요.
+          </Description>
+          <TextField
+            label="아이디"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="username"
+            textContentType="username"
+            value={loginId}
+            onChangeText={setLoginId}
+            returnKeyType="next"
+            onSubmitEditing={() => codeRef.current?.focus()}
+            error={idError}
+          />
+          <TextField
+            ref={codeRef}
+            label="일회용 코드"
+            help="받은 코드 43자를 그대로 붙여 넣어주세요."
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            value={code}
+            onChangeText={setCode}
+            returnKeyType="next"
+            onSubmitEditing={() => newPasswordRef.current?.focus()}
+            error={codeBad ? '코드 43자를 빠짐없이 넣어주세요.' : undefined}
+          />
+          <TextField
+            ref={newPasswordRef}
+            label="새 비밀번호"
+            help={`${PASSWORD_MIN}자 이상. 관리자는 이 비밀번호를 알 수 없어요.`}
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            value={newPassword}
+            onChangeText={setNewPassword}
+            maxLength={PASSWORD_MAX}
+            returnKeyType="next"
+            onSubmitEditing={() => confirmRef.current?.focus()}
+            error={errors.next}
+          />
+          <TextField
+            ref={confirmRef}
+            label="새 비밀번호 확인"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            value={confirm}
+            onChangeText={setConfirm}
+            maxLength={PASSWORD_MAX}
+            returnKeyType="go"
+            onSubmitEditing={submit}
+            error={errors.confirm}
+          />
+          {passkeyNote}
+        </Screen>
+      );
+    }
+  }
+}
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  footerError: { fontSize: 12, color: colors.danger, textAlign: 'center' },
+  note: { backgroundColor: colors.blueSoft, borderRadius: radius.lg, padding: 14, marginTop: 20 },
+  noteText: { fontSize: 12, lineHeight: 18, color: colors.blueBody },
+  ok: { backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: 12, marginTop: 16 },
+  okText: { fontSize: 12.5, lineHeight: 18, color: colors.primaryInk },
+});
