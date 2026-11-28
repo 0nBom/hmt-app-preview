@@ -3,9 +3,11 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { colors } from '@/constants/theme';
+import { useNotificationRouting } from '@/features/notifications/push';
 import { OnboardingProvider } from '@/features/onboarding/OnboardingContext';
 
 export default function RootLayout() {
+  useNotificationRouting();
   return (
     <SafeAreaProvider>
       <OnboardingProvider>

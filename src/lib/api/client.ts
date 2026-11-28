@@ -73,7 +73,12 @@ export async function apiGet<T>(path: string): Promise<T> {
   return parse<T>(await send(path, { method: 'GET' }));
 }
 
-async function write<T>(method: 'POST' | 'PUT', path: string, body: unknown, retried = false): Promise<T> {
+async function write<T>(
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body: unknown,
+  retried = false,
+): Promise<T> {
   const token = csrfToken ?? (await fetchCsrfToken());
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -100,4 +105,8 @@ export function apiPost<T>(path: string, body: unknown): Promise<T> {
 
 export function apiPut<T>(path: string, body: unknown): Promise<T> {
   return write<T>('PUT', path, body);
+}
+
+export function apiDelete<T>(path: string): Promise<T> {
+  return write<T>('DELETE', path, {});
 }

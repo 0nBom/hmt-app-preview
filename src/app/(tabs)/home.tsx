@@ -1,14 +1,32 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
-import { AlertIcon, ChevronRightIcon, FaceFindIcon, SearchIcon, UserIcon } from '@/components/Icons';
+import { LinkButton } from '@/components/Button';
+import {
+  AlertIcon,
+  BellIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FaceFindIcon,
+  SearchIcon,
+  UserIcon,
+} from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
+import { fetchReceivedAlerts } from '@/features/crisis/api';
 import { MY_CLASSES, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
+import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
+import { meetingTime } from '@/features/meetings/format';
+import {
+  type NotificationKind,
+  sendTestNotification,
+  usePushPermission,
+  useReloadOnNotification,
+} from '@/features/notifications/push';
 import { fetchMyObservations } from '@/features/observation/api';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { toStudentParams } from '@/features/students/student';
@@ -44,6 +62,11 @@ export default function HomeScreen() {
           <Text style={styles.title} accessibilityRole="header">
             오늘 마음에 걸린 학생이 있나요?
           </Text>
+
+          <PushOffCard />
+          <InboxCard />
+          <MeetingCard />
+          {__DEV__ && <TestNotificationRow />}
 
           <Pressable
             accessibilityRole="button"
@@ -146,6 +169,128 @@ export default function HomeScreen() {
   );
 }
 
+/**
+ * 받은 위기 알림 바로가기. 수신 직무가 아니라 받은 알림이 없으면 보이지 않는다.
+ * 홈에 돌아올 때마다 새로 불러온다.
+ */
+function InboxCard() {
+  const inbox = useAsync('crisis-inbox:home', () => fetchReceivedAlerts(), () => '');
+  const { reload } = inbox;
+  useReloadOnNotification('crisis_alert', reload);
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
+
+  if (inbox.state !== 'ready' || inbox.data.alerts.length === 0) return null;
+  const pending = inbox.data.alerts.filter((a) => !a.acknowledged_at).length;
+  const label = pending > 0 ? `확인하지 않은 위기 알림 ${pending}건` : '받은 위기 알림';
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => router.push('/crisis/inbox')}
+      style={({ pressed }) => [styles.inbox, pending > 0 && styles.inboxPending, pressed && styles.pressedFade]}
+    >
+      <View style={[styles.inboxIcon, pending > 0 && styles.inboxIconPending]}>
+        <BellIcon size={18} color={pending > 0 ? '#fff' : colors.ink2} />
+      </View>
+      <Text style={[styles.inboxLabel, pending > 0 && styles.inboxLabelPending]}>{label}</Text>
+      <ChevronRightIcon color={pending > 0 ? colors.crisis : colors.ink2} />
+    </Pressable>
+  );
+}
+
+/** 다가오는 회의 소집 바로가기. 참석할 회의가 없으면 보이지 않는다. */
+function MeetingCard() {
+  const list = useAsync('meeting-convocations:home', () => fetchMyConvocations(), () => '');
+  const { reload } = list;
+  useReloadOnNotification('meeting_convocation', reload);
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
+
+  if (list.state !== 'ready') return null;
+  const upcoming = list.data.convocations
+    .filter((c) => isUpcoming(c))
+    .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+  if (upcoming.length === 0) return null;
+  const label = `다가오는 회의 ${upcoming.length}건`;
+  const next = meetingTime(upcoming[0].scheduled_at);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. 다음 회의 ${next}`}
+      onPress={() => router.push('/meeting')}
+      style={({ pressed }) => [styles.inbox, styles.meeting, pressed && styles.pressedFade]}
+    >
+      <View style={[styles.inboxIcon, styles.meetingIcon]}>
+        <ClockIcon size={18} color={colors.primary} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.inboxLabel, styles.meetingLabel]}>{label}</Text>
+        <Text style={styles.meetingNext}>다음 회의 {next}</Text>
+      </View>
+      <ChevronRightIcon color={colors.primary} />
+    </Pressable>
+  );
+}
+
+/**
+ * 알림 권한이 꺼져 있으면 위기 알림을 놓칠 수 있어 설정으로 안내한다.
+ * 한 번도 묻지 않은 상태(undetermined)는 탭 레이아웃의 등록 과정이 직접 묻는다.
+ */
+function PushOffCard() {
+  const permission = usePushPermission();
+  if (permission !== 'denied') return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="알림이 꺼져 있어요. 위기 알림과 회의 소집을 받으려면 설정에서 켜 주세요. 설정 열기"
+      onPress={() => Linking.openSettings()}
+      style={({ pressed }) => [styles.inbox, styles.inboxPending, pressed && styles.pressedFade]}
+    >
+      <View style={[styles.inboxIcon, styles.inboxIconPending]}>
+        <BellIcon size={18} color="#fff" />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.inboxLabel, styles.inboxLabelPending, styles.pushOffLabel]}>알림이 꺼져 있어요</Text>
+        <Text style={styles.pushOffDesc}>위기 알림과 회의 소집을 받으려면 켜 주세요</Text>
+      </View>
+      <Text style={styles.pushOffAction}>설정 열기</Text>
+    </Pressable>
+  );
+}
+
+/** 개발 빌드에서만 보임: 서버 없이 알림 표시와 탭 이동을 확인한다 */
+function TestNotificationRow() {
+  const send = (kind: NotificationKind) => {
+    sendTestNotification(kind).catch((e) => console.warn('[push] 테스트 알림 실패', e));
+  };
+  return (
+    <View style={styles.devRow}>
+      <Text style={styles.devLabel}>개발용 · 3초 뒤 알림</Text>
+      <LinkButton label="위기" onPress={() => send('crisis_alert')} />
+      <LinkButton label="회의" onPress={() => send('meeting_convocation')} />
+    </View>
+  );
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
@@ -167,6 +312,40 @@ const styles = StyleSheet.create({
 
   greeting: { fontSize: 14, color: colors.ink2 },
   title: { fontSize: 21, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, marginTop: 4 },
+
+  inbox: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+  },
+  inboxPending: { backgroundColor: colors.crisisSoft, borderColor: colors.crisisBorder },
+  inboxIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inboxIconPending: { backgroundColor: colors.crisis },
+  inboxLabel: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.ink2 },
+  inboxLabelPending: { fontWeight: '700', color: colors.crisis },
+  meeting: { marginTop: 10, backgroundColor: colors.primarySoft, borderColor: colors.primarySoft },
+  meetingIcon: { backgroundColor: colors.surface },
+  meetingLabel: { flex: 0, fontWeight: '700', color: colors.primaryInk },
+  meetingNext: { fontSize: 12.5, color: colors.primaryInk, marginTop: 2 },
+  pushOffLabel: { flex: 0 },
+  pushOffDesc: { fontSize: 12.5, color: colors.crisis, marginTop: 2 },
+  pushOffAction: { fontSize: 13, fontWeight: '700', color: colors.crisis },
+  devRow: { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  devLabel: { fontSize: 12, color: colors.ink3 },
 
   faceCard: {
     marginTop: 22,

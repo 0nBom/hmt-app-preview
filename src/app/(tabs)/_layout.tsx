@@ -1,6 +1,7 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { colors } from '@/constants/theme';
+import { usePushRegistration } from '@/features/notifications/push';
 
 /**
  * 앱(iOS/Android)용 하단 탭바 — 시스템 네이티브 탭바를 사용한다.
@@ -8,6 +9,8 @@ import { colors } from '@/constants/theme';
  * 웹 미리보기는 `_layout.web.tsx`의 JS 탭바를 사용한다.
  */
 export default function TabsLayout() {
+  // 잠금 해제 뒤 화면이라 여기서 푸시 토큰을 등록한다
+  usePushRegistration();
   return (
     <NativeTabs
       tintColor={colors.primary}

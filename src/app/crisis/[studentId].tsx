@@ -42,13 +42,16 @@ export default function CrisisScreen() {
     setError(null);
     setSending(true);
     try {
-      const created = await createCrisisAlert({
-        request_id: requestRef.current.id,
-        student_id: student.id,
-        crisis_code: item.code,
-        // 서버는 content 를 필수로 받지만 디자인에는 입력칸이 없어 항목 이름을 보낸다
-        content: `${item.code} ${item.label}`,
-      });
+      const created = await createCrisisAlert(
+        {
+          request_id: requestRef.current.id,
+          student_id: student.id,
+          crisis_code: item.code,
+          // 서버는 content 를 필수로 받지만 디자인에는 입력칸이 없어 항목 이름을 보낸다
+          content: `${item.code} ${item.label}`,
+        },
+        { studentName: student.name },
+      );
       router.replace({
         pathname: '/crisis/sent/[alertId]',
         params: { alertId: created.id, code: item.code, label: item.label, name: student.name },
