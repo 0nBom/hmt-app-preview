@@ -266,8 +266,11 @@ const MESSAGES: Record<string, string> = {
   INVALID_REQUEST: '입력한 내용을 확인해주세요.',
   NETWORK_ERROR: '서버에 연결할 수 없어요. 네트워크를 확인해주세요.',
   TIMEOUT: '응답이 늦어요. 잠시 후 다시 시도해주세요.',
-  PASSKEY_UNSUPPORTED: '이 기기에서는 아직 패스키를 쓸 수 없어요. 웹 미리보기나 개발 빌드에서 진행해주세요.',
+  PASSKEY_UNSUPPORTED: '이 기기에서는 패스키를 쓸 수 없어요. iOS 16·Android 9 이상에서 화면 잠금을 켜고 다시 시도해주세요.',
   PASSKEY_CANCELLED: '패스키 인증을 취소했어요.',
+  PASSKEY_NO_CREDENTIAL: '이 기기에 저장된 패스키가 없어요. 패스키를 만든 기기나 같은 계정(iCloud·Google)으로 시도해주세요.',
+  PASSKEY_NOT_CONFIGURED: '앱과 서버의 패스키 설정이 맞지 않아요. 관리자에게 알려주세요.',
+  PASSKEY_FAILED: '패스키를 확인하지 못했어요. 다시 시도해주세요.',
 };
 
 export function authErrorMessage(e: unknown, fallback = '로그인하지 못했어요. 다시 시도해주세요.'): string {

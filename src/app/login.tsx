@@ -61,8 +61,8 @@ export default function LoginScreen() {
   const passkeyNote = !isPasskeySupported && (
     <View style={styles.note}>
       <Text style={styles.noteText}>
-        이 기기에서는 아직 패스키를 쓸 수 없어요. 앱용 패스키·기기 증명 모듈을 붙이기 전에는 웹 미리보기(npm
-        run web)에서 진행해주세요.
+        이 기기에서는 패스키를 쓸 수 없어요. iOS 16·Android 9 이상에서 화면 잠금을 켜고, Expo Go 가 아닌 개발
+        빌드로 실행해주세요.
       </Text>
     </View>
   );

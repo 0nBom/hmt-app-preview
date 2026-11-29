@@ -104,7 +104,7 @@ export default function ChangePasswordScreen() {
           />
           {isApiConfigured && !isPasskeySupported && (
             <Text style={styles.warn}>
-              이 기기에서는 아직 패스키를 쓸 수 없어 비밀번호를 바꿀 수 없어요. 웹 미리보기에서 진행해주세요.
+              이 기기에서는 패스키를 쓸 수 없어 비밀번호를 바꿀 수 없어요. 화면 잠금을 켜고 개발 빌드에서 진행해주세요.
             </Text>
           )}
         </ScrollView>

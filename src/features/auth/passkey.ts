@@ -11,9 +11,7 @@ import type {
 /**
  * 패스키(WebAuthn) 호출.
  *
- * 지금은 웹 미리보기(브라우저 navigator.credentials)에서만 동작한다.
- * iOS·Android 앱에서 쓰려면 네이티브 패스키 모듈과 개발 빌드, 그리고 서버 rpId 도메인의
- * associated domains(iOS) / assetlinks(Android) 설정이 필요하다. 그 전에는 PASSKEY_UNSUPPORTED 를 던진다.
+ * 웹 미리보기용(브라우저 navigator.credentials). iOS·Android 앱은 passkey.native.ts 를 쓴다.
  */
 export const isPasskeySupported =
   Platform.OS === 'web' &&
