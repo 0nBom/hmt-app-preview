@@ -8,7 +8,14 @@ import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { registerPushToken } from './api';
-import { hrefForNotification, isUnlocked, setPendingHref } from './routes';
+import {
+  hrefForNotification,
+  isUnlocked,
+  markLocked,
+  markUnlocked,
+  setPendingHref,
+  takePendingHref,
+} from './routes';
 
 /**
  * 원격 푸시는 개발 빌드나 스토어 빌드에서만 된다.
@@ -105,6 +112,20 @@ export function usePushRegistration() {
       registerForPush().catch((e) => console.warn('[push] 재등록 실패', e));
     });
     return () => sub.remove();
+  }, []);
+}
+
+/**
+ * 탭 화면에서 부른다. 로그인(서버 모드)이나 잠금 해제(시연 모드) 뒤에만 탭에 들어오므로
+ * 여기서부터 알림을 바로 열고, 그 전에 누른 알림이 있으면 홈 위에 연다.
+ * 로그아웃 등으로 탭을 벗어나면 다시 기다리는 상태로 돌린다.
+ */
+export function useOpenPendingNotification() {
+  useEffect(() => {
+    markUnlocked();
+    const next = takePendingHref();
+    if (next) router.push(next);
+    return markLocked;
   }, []);
 }
 

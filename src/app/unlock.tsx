@@ -8,7 +8,6 @@ import { FingerprintIcon, HomeIcon } from '@/components/Icons';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { colors, radius } from '@/constants/theme';
-import { markUnlocked, takePendingHref } from '@/features/notifications/routes';
 import { STAFF_NAME, useOnboarding } from '@/features/onboarding/OnboardingContext';
 
 type BioState = 'idle' | 'reading' | 'ok';
@@ -52,13 +51,7 @@ export default function UnlockScreen() {
     setNotice(null);
     setBio('reading');
     later(() => setBio('ok'), 1100);
-    later(() => {
-      markUnlocked();
-      router.replace('/home');
-      // 잠금 중에 누른 알림이 있으면 홈 위에 연다
-      const next = takePendingHref();
-      if (next) router.push(next);
-    }, 1500);
+    later(() => router.replace('/home'), 1500);
   };
 
   const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] });

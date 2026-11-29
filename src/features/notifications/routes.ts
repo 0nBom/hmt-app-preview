@@ -15,12 +15,16 @@ export function hrefForNotification(data: unknown): Href | null {
   return null;
 }
 
-// 잠금 해제 전에 알림을 누르면 바로 열지 않고 기억해 뒀다가 잠금 해제 후 연다.
+// 로그인·잠금 해제 전에 알림을 누르면 바로 열지 않고 기억해 뒀다가, 탭 화면에 들어온 뒤 연다.
 let unlocked = false;
 let pending: Href | null = null;
 
 export function markUnlocked() {
   unlocked = true;
+}
+
+export function markLocked() {
+  unlocked = false;
 }
 
 export function isUnlocked() {
