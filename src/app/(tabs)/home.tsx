@@ -16,7 +16,7 @@ import {
 } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import { fetchReceivedAlerts } from '@/features/crisis/api';
+import { fetchReceivedAlerts } from '@/features/crisis/received';
 import { MY_CLASSES, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
@@ -28,15 +28,20 @@ import {
   useReloadOnNotification,
 } from '@/features/notifications/push';
 import { fetchMyObservations } from '@/features/observation/api';
+import { openRecord } from '@/features/record/openRecord';
+import { useAuth } from '@/features/auth/AuthContext';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { toStudentParams } from '@/features/students/student';
+import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 
 const GUTTER = 20;
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
-  const goRecord = (params?: Record<string, string>) => router.push({ pathname: '/record', params });
+  const { loginId } = useAuth();
+  // 서버 모드에서 아이디를 다시 읽는 동안은 시연용 자리 표시 이름을 보이지 않는다
+  const staffName = loginId ?? (isApiConfigured ? '' : STAFF_NAME);
 
   // 내 기록에서 최근 학생을 고른다. 기록하고 홈으로 돌아올 때마다 새로 불러온다.
   const mine = useAsync('my-observations', () => fetchMyObservations(), () => '');
@@ -58,7 +63,7 @@ export default function HomeScreen() {
       <View style={styles.frame}>
         <AppHeader />
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Text style={styles.greeting}>{STAFF_NAME} 선생님</Text>
+          <Text style={styles.greeting}>{staffName ? `${staffName} 선생님` : ' '}</Text>
           <Text style={styles.title} accessibilityRole="header">
             오늘 마음에 걸린 학생이 있나요?
           </Text>
@@ -93,7 +98,7 @@ export default function HomeScreen() {
               returnKeyType="search"
               onSubmitEditing={(e) => {
                 const q = e.nativeEvent.text.trim();
-                if (q) goRecord({ q });
+                if (q) router.push({ pathname: '/find/search', params: { q } });
               }}
             />
           </View>
@@ -101,7 +106,8 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="위기 신호 바로 알리기. 자해, 학대 등"
-            onPress={() => goRecord({ mode: 'crisis' })}
+            // 위기 신호도 먼저 학생을 골라야 해서 학생 찾기로 보낸다
+            onPress={() => openRecord()}
             style={({ pressed }) => [styles.crisis, pressed && styles.crisisPressed]}
           >
             <AlertIcon />
@@ -109,20 +115,23 @@ export default function HomeScreen() {
             <Text style={styles.crisisHint}>자해·학대 등</Text>
           </Pressable>
 
-          <Section title="내 수업 반">
-            <View style={styles.chips}>
-              {MY_CLASSES.map((c) => (
-                <Pressable
-                  key={c}
-                  accessibilityRole="button"
-                  onPress={() => goRecord({ classroom: c })}
-                  style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
-                >
-                  <Text style={styles.chipLabel}>{c}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </Section>
+          {/* 담당 반·지원 상태 API 가 아직 없어 시연 데이터는 서버 모드에서 보이지 않는다 */}
+          {!isApiConfigured && (
+            <Section title="내 수업 반">
+              <View style={styles.chips}>
+                {MY_CLASSES.map((c) => (
+                  <Pressable
+                    key={c}
+                    accessibilityRole="button"
+                    onPress={() => openRecord({ classroom: c })}
+                    style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                  >
+                    <Text style={styles.chipLabel}>{c}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Section>
+          )}
 
           {recent.length > 0 && (
             <Section title="최근 기록한 학생">
@@ -150,7 +159,7 @@ export default function HomeScreen() {
             </Section>
           )}
 
-          {SUPPORT_UPDATE_COUNT > 0 && (
+          {!isApiConfigured && SUPPORT_UPDATE_COUNT > 0 && (
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push('/my-records')}

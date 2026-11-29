@@ -8,13 +8,9 @@ import { LinkButton } from '@/components/Button';
 import { ChevronRightIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import {
-  CRISIS_LABELS,
-  crisisErrorMessage,
-  fetchReceivedAlerts,
-  type ReceivedAlert,
-} from '@/features/crisis/api';
+import { crisisErrorMessage } from '@/features/crisis/api';
 import { alertTime } from '@/features/crisis/format';
+import { CRISIS_LABELS, fetchReceivedAlerts, type ReceivedAlert } from '@/features/crisis/received';
 import { useStudentNames } from '@/features/crisis/useStudentNames';
 import { useReloadOnNotification } from '@/features/notifications/push';
 import { useAsync } from '@/lib/useAsync';

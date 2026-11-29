@@ -2,12 +2,13 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 
 import type { DutyCode } from '@/constants/duties';
+import { saveCrisisContact } from '@/features/crisis/api';
 import { ApiError, apiPost, isApiConfigured } from '@/lib/api/client';
 import { useOnboarding } from './OnboardingContext';
 
 export type DutyRequestInput = {
   duty_codes: DutyCode[];
-  /** HOMEROOM 을 신청할 때만 필요하다 (1~3) */
+  /** HOMEROOM 을 신청할 때만 필요하다 (1~6) */
   grade?: number;
   /** HOMEROOM 을 신청할 때만 필요하다 (1~50) */
   class_no?: number;
@@ -22,7 +23,7 @@ export function requestDuties(input: DutyRequestInput): Promise<DutyRequestResul
   return apiPost<DutyRequestResult>('/api/me/duty-requests', input);
 }
 
-export const GRADE_RANGE = { min: 1, max: 3 } as const;
+export const GRADE_RANGE = { min: 1, max: 6 } as const;
 export const CLASS_RANGE = { min: 1, max: 50 } as const;
 
 function inRange(value: string, range: { min: number; max: number }) {
@@ -54,10 +55,23 @@ export function dutyRequestErrorMessage(e: unknown): string {
 
 /**
  * 직무 신청의 마지막 단계에서 호출한다. 성공하면 승인 대기 화면으로 이동한다.
+ * `withContact` 면 위기 연락처(PUT /api/me/crisis-contact)도 저장을 시도한다. 서버는 직무가 승인된
+ * 담당자만 받으므로 막 신청한 직후에는 FORBIDDEN 이 오고, 그때는 승인 후 다시 등록하도록 안내한다.
  * EXPO_PUBLIC_API_URL 이 없으면 서버 호출 없이 시연 모드로 넘어간다.
  */
-export function useSubmitDutyRequest() {
-  const { dutyCodes, submittedCodes, grade, classNo, markSubmitted } = useOnboarding();
+export function useSubmitDutyRequest({ withContact = false } = {}) {
+  const { dutyCodes, submittedCodes, grade, classNo, markSubmitted, phone, extension, setContactSaved } =
+    useOnboarding();
+
+  const trySaveContact = async () => {
+    if (!withContact) return;
+    try {
+      const r = await saveCrisisContact(phone.replace(/\D/g, ''), extension || null);
+      setContactSaved(r.registered);
+    } catch {
+      setContactSaved(false);
+    }
+  };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +82,7 @@ export function useSubmitDutyRequest() {
     const pending = dutyCodes.filter((c) => !submittedCodes.includes(c));
     if (pending.length === 0 || !isApiConfigured) {
       markSubmitted(pending);
+      await trySaveContact();
       router.push('/onboarding/pending');
       return;
     }
@@ -82,6 +97,7 @@ export function useSubmitDutyRequest() {
     try {
       const result = await requestDuties(input);
       markSubmitted(result.requests.map((r) => r.duty_code));
+      await trySaveContact();
       router.push('/onboarding/pending');
     } catch (e) {
       setError(dutyRequestErrorMessage(e));

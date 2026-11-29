@@ -1,6 +1,6 @@
 import { useAsync } from '@/lib/useAsync';
 
-import { fetchStudentName } from './api';
+import { fetchStudentName } from './received';
 
 /** student_id 목록 → 이름 맵. 이름을 못 받은 학생은 맵에 없다. */
 export function useStudentNames(ids: string[]): Record<string, string> {

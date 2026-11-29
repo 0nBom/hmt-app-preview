@@ -1,0 +1,279 @@
+/**
+ * 인증·세션·기기 API. 기준: 학맞통 클라우드.openapi.json (FastAPI 0.2.0)
+ *
+ * 로그인 순서 (서버 GET /api/auth/session 의 next 가 다음 단계를 알려준다)
+ *   1. GET  /api/auth/bootstrap            flow 쿠키 + CSRF 토큰 (client.ts 가 알아서 부른다)
+ *   2. POST /api/auth/login                아이디·비밀번호 → PRIMARY_VERIFIED
+ *   3. next = PASSKEY                      POST /api/auth/passkey/options → WebAuthn → /verify → ACTIVE
+ *      next = REGISTER_DEVICE              아직 패스키가 없다. 등록 코드(QR)로 /api/auth/activation/* 진행
+ *      next = REGISTER_APP_DEVICE          이 앱 기기를 등록해야 한다 (패스키 2FA 후 120초 안)
+ *      next = READY                        끝. 학생·관찰·위기 API 를 쓸 수 있다
+ *
+ * 계정은 관리자가 발급한다(앱에서 가입하지 않는다. /api/auth/signup 은 410 ADMIN_ACCOUNT_REQUIRED).
+ *   개발팀 CLI → 교육청 관리자 → 학교 관리자 → 교직원
+ * 발급받은 사람은 아이디와 일회용 활성화 코드(43자, 30분 유효)를 받는다. 처음 한 번
+ * /api/auth/activation/issued/options 에 아이디·코드·직접 정한 비밀번호를 보내고 패스키를 만들면 계정이 켜진다.
+ * 관리자는 비밀번호를 알지 못한다. 그 뒤로는 위 순서대로 로그인한다.
+ *
+ * 비밀번호 바꾸기는 민감 작업 재인증으로 한다 (ACTIVE 세션 + 등록된 앱 기기 필요)
+ *   POST /api/security/actions/options { action: PASSWORD_CHANGE, current_password, new_password }
+ *   → 패스키 서명 → POST /api/security/actions/verify → { state: SIGNED_OUT } (모든 세션 종료, 다시 로그인)
+ */
+import { apiGet, apiPost, ApiError, markSignedOut } from '@/lib/api/client';
+
+export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
+export type SessionNext = 'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'READY';
+
+export type Session = { state: SessionState; login_id: string; next: SessionNext };
+
+export type Me = {
+  id: string;
+  login_id: string;
+  school_id: string;
+  roles: ('TEACHER' | 'SECURITY_ADMIN')[];
+};
+
+/** WebAuthn 옵션. 바이너리 값은 base64url 문자열로 온다. */
+export type AssertionOptions = {
+  ceremony_id: string;
+  publicKey: {
+    challenge: string;
+    timeout?: number;
+    rpId: string;
+    allowCredentials?: { id: string; type: 'public-key'; transports?: string[] }[];
+    userVerification: 'required';
+  };
+};
+
+export type RegistrationOptions = {
+  ceremony_id: string;
+  publicKey: {
+    rp: { name: string; id: string };
+    user: { id: string; name: string; displayName: string };
+    challenge: string;
+    pubKeyCredParams: { type: 'public-key'; alg: number }[];
+    timeout?: number;
+    excludeCredentials?: { id: string; type: 'public-key'; transports?: string[] }[];
+    authenticatorSelection: {
+      residentKey: 'required';
+      requireResidentKey: boolean;
+      userVerification: 'required';
+    };
+    attestation: 'none';
+  };
+};
+
+export type AssertionCredential = {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: {
+    clientDataJSON: string;
+    authenticatorData: string;
+    signature: string;
+    userHandle: string | null;
+  };
+};
+
+export type RegistrationCredential = {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: { clientDataJSON: string; attestationObject: string };
+};
+
+export type AppPlatform = 'IOS' | 'ANDROID';
+
+export type AppDevice = { id: string; platform: AppPlatform; verified_at: string };
+
+export type AppDeviceChallenge = {
+  challenge_id: string;
+  challenge: string;
+  binding_hash: string;
+  expires_in: number;
+};
+
+// ---- 로그인 ----
+
+/** POST /api/auth/login — 아이디는 서버가 소문자로 맞춘다. */
+export function login(loginId: string, password: string): Promise<{ state: 'PRIMARY_VERIFIED' }> {
+  return apiPost('/api/auth/login', { login_id: loginId.trim(), password });
+}
+
+/** GET /api/auth/session — 세션이 없으면 AUTHENTICATION_REQUIRED */
+export function fetchSession(): Promise<Session> {
+  return apiGet<Session>('/api/auth/session');
+}
+
+/** GET /api/me — ACTIVE 세션 + 등록된 앱 기기가 필요하다. */
+export function fetchMe(): Promise<Me> {
+  return apiGet<Me>('/api/me');
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await apiPost('/api/auth/logout');
+  } finally {
+    markSignedOut();
+  }
+}
+
+export async function logoutAll(): Promise<void> {
+  try {
+    await apiPost('/api/auth/logout-all');
+  } finally {
+    markSignedOut();
+  }
+}
+
+// ---- 비밀번호 바꾸기 (민감 작업 재인증) ----
+
+/**
+ * POST /api/security/actions/options — 지금 비밀번호가 틀리면 INVALID_LOGIN, 규칙에 안 맞으면 PASSWORD_POLICY.
+ * 받은 publicKey 로 패스키 서명을 만들어 securityActionVerify 에 보낸다.
+ */
+export function passwordChangeOptions(
+  currentPassword: string,
+  newPassword: string,
+): Promise<AssertionOptions & { action: { action: 'PASSWORD_CHANGE' } }> {
+  return apiPost('/api/security/actions/options', {
+    action: 'PASSWORD_CHANGE',
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+}
+
+/** POST /api/security/actions/verify — 비밀번호 바꾸기는 성공하면 모든 세션을 끝내고 SIGNED_OUT 을 준다. */
+export function securityActionVerify(
+  ceremonyId: string,
+  credential: AssertionCredential,
+): Promise<{ state: string }> {
+  return apiPost('/api/security/actions/verify', { ceremony_id: ceremonyId, credential });
+}
+
+// ---- 패스키 2차 인증 ----
+
+/**
+ * POST /api/auth/passkey/options
+ * 다른 곳에 활성 로그인이 있으면 TRANSFER_CONFIRMATION_REQUIRED 가 오고,
+ * 사용자가 확인하면 approveTransfer=true 로 다시 부른다.
+ */
+export function passkeyOptions(approveTransfer = false): Promise<AssertionOptions> {
+  return apiPost('/api/auth/passkey/options', { approve_transfer: approveTransfer });
+}
+
+export function passkeyVerify(
+  ceremonyId: string,
+  credential: AssertionCredential,
+): Promise<{ state: 'ACTIVE' }> {
+  return apiPost('/api/auth/passkey/verify', { ceremony_id: ceremonyId, credential });
+}
+
+// ---- 계정 활성화 (최초 패스키 등록) ----
+
+/**
+ * POST /api/devices/registration-code — 비밀번호를 확인한 승인 계정 중 패스키가 없는 계정만.
+ * 교무실 PC는 이 코드를 QR로 보여주고, 앱은 같은 코드를 activationOptions 에 넣는다.
+ */
+export function issueRegistrationCode(): Promise<{
+  registration_code: string;
+  expires_in: number;
+  refresh_after: number;
+}> {
+  return apiPost('/api/devices/registration-code');
+}
+
+/** POST /api/auth/activation/options — 비밀번호를 확인한 계정의 첫 패스키 등록. registration-code 로 받은 코드를 보낸다. */
+export function activationOptions(activationCode: string): Promise<RegistrationOptions> {
+  return apiPost('/api/auth/activation/options', { activation_code: activationCode.trim() });
+}
+
+/** POST /api/auth/activation/issued/options — 관리자가 발급한 계정의 첫 활성화. 비밀번호는 15~128자. */
+export function issuedActivationOptions(input: {
+  login_id: string;
+  activation_code: string;
+  password: string;
+}): Promise<RegistrationOptions> {
+  return apiPost('/api/auth/activation/issued/options', {
+    login_id: input.login_id.trim(),
+    activation_code: input.activation_code.trim(),
+    password: input.password,
+  });
+}
+
+/** 성공하면 next=PASSWORD_AND_PASSKEY_LOGIN: 아이디·비밀번호로 다시 로그인한다. */
+export function activationVerify(
+  ceremonyId: string,
+  credential: RegistrationCredential,
+): Promise<{ state: 'ACCOUNT_ACTIVATED'; next: 'PASSWORD_AND_PASSKEY_LOGIN' }> {
+  return apiPost('/api/auth/activation/verify', { ceremony_id: ceremonyId, credential });
+}
+
+/** POST /api/auth/recovery/password — 비밀번호가 비워진 PENDING 계정의 비밀번호 설정 */
+export function setRecoveryPassword(
+  activationCode: string,
+  password: string,
+): Promise<{ state: 'PASSWORD_SET' }> {
+  return apiPost('/api/auth/recovery/password', { activation_code: activationCode.trim(), password });
+}
+
+// ---- 앱 기기 등록 ----
+
+export function fetchAppDevice(): Promise<{ device: AppDevice | null }> {
+  return apiGet('/api/devices/app');
+}
+
+/**
+ * POST /api/devices/app/registration/options
+ * 최근 120초 안에 패스키 2FA 를 마쳐야 한다(FRESH_MFA_REQUIRED). public_key 는 기기 보안 영역에서 만든
+ * P-256 공개키(DER, base64). 받은 challenge·binding_hash 로 App Attest / Play Integrity 증명을 만든다.
+ */
+export function appDeviceOptions(platform: AppPlatform, publicKey: string): Promise<AppDeviceChallenge> {
+  return apiPost('/api/devices/app/registration/options', { platform, public_key: publicKey });
+}
+
+export function appDeviceVerify(input: {
+  challenge_id: string;
+  challenge: string;
+  evidence: string;
+}): Promise<AppDevice> {
+  return apiPost('/api/devices/app/registration/verify', input);
+}
+
+// ---- 오류 문구 ----
+
+const MESSAGES: Record<string, string> = {
+  INVALID_LOGIN: '아이디나 비밀번호가 맞지 않아요.',
+  AUTHENTICATION_REQUIRED: '로그인이 필요해요.',
+  PRIMARY_AUTH_REQUIRED: '아이디와 비밀번호로 먼저 로그인해주세요.',
+  MFA_REQUIRED: '패스키 인증이 필요해요.',
+  FRESH_MFA_REQUIRED: '패스키 인증을 다시 해주세요. 인증 후 2분 안에 진행해야 해요.',
+  DEVICE_REGISTRATION_REQUIRED: '아직 등록된 패스키가 없어요. 이 기기에 패스키를 먼저 등록해주세요.',
+  APP_DEVICE_REQUIRED: '이 앱 기기를 먼저 등록해야 해요.',
+  APP_DEVICE_ALREADY_REGISTERED: '이미 등록된 앱 기기가 있어요. 학교 관리자에게 기기 초기화를 요청해주세요.',
+  TRANSFER_CONFIRMATION_REQUIRED: '다른 곳에 로그인되어 있어요. 여기서 계속할지 확인해주세요.',
+  SESSION_CHANGED: '로그인 상태가 바뀌었어요. 처음부터 다시 로그인해주세요.',
+  INVALID_CEREMONY: '인증 시간이 지났어요. 다시 시도해주세요.',
+  INVALID_CREDENTIAL: '패스키를 확인하지 못했어요. 다시 시도해주세요.',
+  INVALID_ACTIVATION: '아이디나 코드가 맞지 않거나 코드가 만료됐어요. 관리자에게 새 코드를 받아주세요.',
+  PASSWORD_POLICY: '비밀번호는 15자 이상으로 정해주세요.',
+  CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 쓸 수 있어요.',
+  STATE_CONFLICT: '계정 상태가 맞지 않아요. 처음부터 다시 로그인해주세요.',
+  CSRF_REJECTED: '보안 확인에 실패했어요. 다시 시도해주세요.',
+  RATE_LIMITED: '시도가 너무 많아요. 잠시 후 다시 시도해주세요.',
+  AUTH_SERVICE_UNAVAILABLE: '인증 서버를 쓸 수 없어요. 잠시 후 다시 시도해주세요.',
+  AUTH_SERVICE_BUSY: '인증 서버가 바빠요. 잠시 후 다시 시도해주세요.',
+  INVALID_REQUEST: '입력한 내용을 확인해주세요.',
+  NETWORK_ERROR: '서버에 연결할 수 없어요. 네트워크를 확인해주세요.',
+  TIMEOUT: '응답이 늦어요. 잠시 후 다시 시도해주세요.',
+  PASSKEY_UNSUPPORTED: '이 기기에서는 패스키를 쓸 수 없어요. iOS 16·Android 9 이상에서 화면 잠금을 켜고 다시 시도해주세요.',
+  PASSKEY_CANCELLED: '패스키 인증을 취소했어요.',
+  PASSKEY_NO_CREDENTIAL: '이 기기에 저장된 패스키가 없어요. 패스키를 만든 기기나 같은 계정(iCloud·Google)으로 시도해주세요.',
+  PASSKEY_NOT_CONFIGURED: '앱과 서버의 패스키 설정이 맞지 않아요. 관리자에게 알려주세요.',
+  PASSKEY_FAILED: '패스키를 확인하지 못했어요. 다시 시도해주세요.',
+};
+
+export function authErrorMessage(e: unknown, fallback = '로그인하지 못했어요. 다시 시도해주세요.'): string {
+  const code = e instanceof ApiError ? e.code : '';
+  return MESSAGES[code] ?? fallback;
+}

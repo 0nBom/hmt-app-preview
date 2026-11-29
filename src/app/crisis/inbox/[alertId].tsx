@@ -7,15 +7,14 @@ import { LinkButton } from '@/components/Button';
 import { AlertIcon, CheckIcon, ChevronLeftIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
+import { crisisErrorMessage, type CrisisCode } from '@/features/crisis/api';
+import { alertTime } from '@/features/crisis/format';
 import {
-  acknowledgeCrisisAlert,
+  acknowledgeReceivedAlert,
   CRISIS_LABELS,
-  crisisErrorMessage,
   fetchReceivedAlert,
   isAbuseSuspected,
-  type CrisisCode,
-} from '@/features/crisis/api';
-import { alertTime } from '@/features/crisis/format';
+} from '@/features/crisis/received';
 import { useStudentNames } from '@/features/crisis/useStudentNames';
 import { goBack } from '@/features/students/StudentHeader';
 import { useAsync } from '@/lib/useAsync';
@@ -76,7 +75,7 @@ export default function ReceivedAlertScreen() {
     setAcking(true);
     setError(null);
     try {
-      const res = await acknowledgeCrisisAlert(a.id);
+      const res = await acknowledgeReceivedAlert(a.id);
       setAckedAt(res.acknowledged_at);
     } catch (e) {
       setError(crisisErrorMessage(e, '확인 처리를 하지 못했어요. 다시 눌러주세요.'));
