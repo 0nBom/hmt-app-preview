@@ -9,6 +9,7 @@ import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius, space } from '@/constants/theme';
 import { logout } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import { deletePushToken } from '@/features/notifications/api';
 import { isApiConfigured } from '@/lib/api/client';
 
 /** 내 계정: 아이디 · 비밀번호 바꾸기 · 위기 알림 연락처 · 로그아웃 */
@@ -21,6 +22,8 @@ export default function AccountScreen() {
   const signOut = async () => {
     if (leaving) return;
     setLeaving(true);
+    // 세션이 살아 있을 때 이 기기의 푸시 토큰부터 지운다. 실패해도 로그아웃은 계속한다.
+    await deletePushToken().catch(() => undefined);
     try {
       if (isApiConfigured) await logout();
     } catch {

@@ -178,7 +178,7 @@ export function usePushPermission(): PushPermission {
 
 /**
  * 개발용: 서버 없이 기기 안에서 알림을 띄워 표시·탭 이동을 확인한다.
- * Expo Go 에서도 동작한다(원격 푸시만 안 됨). 시연 데이터 id 를 쓴다.
+ * Expo Go 에서도 동작한다(원격 푸시만 안 됨).
  */
 export async function sendTestNotification(kind: NotificationKind) {
   const hasChannels = await ensureChannels();
@@ -190,9 +190,7 @@ export async function sendTestNotification(kind: NotificationKind) {
     content: {
       title: crisis ? '위기 신호가 접수됐어요' : '회의 소집이 있어요',
       body: crisis ? '눌러서 확인해 주세요.' : '일시와 장소를 확인해 주세요.',
-      data: crisis
-        ? { type: 'crisis_alert', id: 'demo-received-2' }
-        : { type: 'meeting_convocation', event: 'created', id: 'demo-meeting-1' },
+      data: { type: kind },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,

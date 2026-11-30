@@ -16,7 +16,7 @@ import {
 } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import { fetchReceivedAlerts } from '@/features/crisis/received';
+import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
 import { MY_CLASSES, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
@@ -183,7 +183,15 @@ export default function HomeScreen() {
  * 홈에 돌아올 때마다 새로 불러온다.
  */
 function InboxCard() {
-  const inbox = useAsync('crisis-inbox:home', () => fetchReceivedAlerts(), () => '');
+  // 목록은 카드 표시 여부, 개수는 불러온 페이지가 아니라 서버 전체 미확인 수로 정한다
+  const inbox = useAsync(
+    'crisis-inbox:home',
+    async () => {
+      const [page, pending] = await Promise.all([fetchReceivedAlerts(), fetchUnreadCount()]);
+      return { hasAny: page.alerts.length > 0 || pending > 0, pending };
+    },
+    () => '',
+  );
   const { reload } = inbox;
   useReloadOnNotification('crisis_alert', reload);
   const firstFocus = useRef(true);
@@ -197,8 +205,8 @@ function InboxCard() {
     }, [reload]),
   );
 
-  if (inbox.state !== 'ready' || inbox.data.alerts.length === 0) return null;
-  const pending = inbox.data.alerts.filter((a) => !a.acknowledged_at).length;
+  if (inbox.state !== 'ready' || !inbox.data.hasAny) return null;
+  const { pending } = inbox.data;
   const label = pending > 0 ? `확인하지 않은 위기 알림 ${pending}건` : '받은 위기 알림';
 
   return (

@@ -10,7 +10,13 @@ import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { crisisErrorMessage } from '@/features/crisis/api';
 import { alertTime } from '@/features/crisis/format';
-import { CRISIS_LABELS, fetchReceivedAlerts, type ReceivedAlert } from '@/features/crisis/received';
+import {
+  CRISIS_LABELS,
+  fetchReceivedAlerts,
+  fetchUnreadCount,
+  isInvalidCursor,
+  type ReceivedAlert,
+} from '@/features/crisis/received';
 import { useStudentNames } from '@/features/crisis/useStudentNames';
 import { useReloadOnNotification } from '@/features/notifications/push';
 import { useAsync } from '@/lib/useAsync';
@@ -25,12 +31,17 @@ export default function CrisisInboxScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
 
+  // 미확인 수는 불러온 페이지가 아니라 서버 전체 기준
+  const unread = useAsync('crisis-inbox:unread', fetchUnreadCount, () => '');
+
   const { reload } = first;
+  const { reload: reloadUnread } = unread;
   const refresh = useCallback(() => {
     setMore(null);
     setMoreError(null);
     reload();
-  }, [reload]);
+    reloadUnread();
+  }, [reload, reloadUnread]);
   // 보고 있는 중에 새 위기 알림이 오면 바로 반영한다
   useReloadOnNotification('crisis_alert', refresh);
 
@@ -49,7 +60,7 @@ export default function CrisisInboxScreen() {
   const alerts = first.state === 'ready' ? [...first.data.alerts, ...(more?.alerts ?? [])] : [];
   const cursor = more ? more.cursor : first.state === 'ready' ? first.data.next_cursor : null;
   const names = useStudentNames(alerts.map((a) => a.student_id));
-  const pending = alerts.filter((a) => !a.acknowledged_at).length;
+  const pending = unread.state === 'ready' ? unread.data : 0;
 
   const loadMore = async () => {
     if (!cursor || loadingMore) return;
@@ -59,7 +70,9 @@ export default function CrisisInboxScreen() {
       const page = await fetchReceivedAlerts(cursor);
       setMore((prev) => ({ alerts: [...(prev?.alerts ?? []), ...page.alerts], cursor: page.next_cursor }));
     } catch (e) {
-      setMoreError(crisisErrorMessage(e, '더 불러오지 못했어요.'));
+      // 직무·권한이 바뀌어 커서가 무효해졌으면 첫 페이지부터 다시 불러온다
+      if (isInvalidCursor(e)) refresh();
+      else setMoreError(crisisErrorMessage(e, '더 불러오지 못했어요.'));
     } finally {
       setLoadingMore(false);
     }
@@ -120,10 +133,11 @@ function AlertRow({ alert, name }: { alert: ReceivedAlert; name?: string }) {
   const done = !!alert.acknowledged_at;
   const label = CRISIS_LABELS[alert.crisis_code] ?? '위기 신호';
   const time = alertTime(alert.created_at);
+  const secondary = alert.delivery_stage === 'SECONDARY';
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${alert.crisis_code}, ${name ?? '학생'}, ${time}, ${done ? '확인함' : '확인 대기'}`}
+      accessibilityLabel={`${label} ${alert.crisis_code}, ${name ?? '학생'}, ${time}${secondary ? ', 미확인으로 넘어온 알림' : ''}, ${done ? '확인함' : '확인 대기'}`}
       onPress={() => router.push({ pathname: '/crisis/inbox/[alertId]', params: { alertId: alert.id } })}
       style={({ pressed }) => [styles.row, !done && styles.rowPending, pressed && styles.pressed]}
     >
@@ -134,6 +148,7 @@ function AlertRow({ alert, name }: { alert: ReceivedAlert; name?: string }) {
         </Text>
         <Text style={styles.rowSub} numberOfLines={1}>
           {name ?? '학생'} · {time}
+          {secondary && ' · 미확인으로 넘어옴'}
         </Text>
       </View>
       <View style={[styles.badge, done && styles.badgeDone]}>
