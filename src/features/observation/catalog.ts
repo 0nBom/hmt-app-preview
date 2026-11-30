@@ -1,13 +1,9 @@
 /**
  * 10초 관찰 기록 코드표.
  *
- * 기준: hmt-backend `codex/teacher-pages-api` 브랜치
- * - 입력 형식: hmt/api/schemas.py `ObservationData`
- * - 코드표: migrations/versions/3d1a8e5c7b92_teacher_page_browsing_and_observation_.py
- * - 코드표 조회: GET /api/students/{student_id}/observation-catalog
- *
- * 코드형 입력은 지금 고등학교만 쓸 수 있다. 초·중학교는 서버가 `awaiting_catalog`를 돌려주고,
- * 그때는 영역 + 본문(분류·본문 형식)으로 기록한다.
+ * 기준: 학맞통 클라우드.openapi.json
+ * - 코드표 조회: GET /api/observation-form → { school_level, domains[], strengths[], intensities[], places[] }
+ * - 기록 저장:   POST /api/observations → { student, item_codes, strength_codes, intensity, place, memo }
  */
 
 export type AreaCode = 'L' | 'E' | 'B' | 'H' | 'F';
@@ -20,15 +16,22 @@ export type ObservationCode = {
   example: string | null;
 };
 
+export type Intensity = 'LOW' | 'MEDIUM' | 'HIGH';
+export type Place = 'CLASSROOM' | 'HALLWAY' | 'CAFETERIA' | 'HEALTH_ROOM' | 'OTHER';
+export type Option<T extends string> = { code: T; label: string };
+
+/** 화면에서 쓰는 코드표. 서버 응답(ObservationForm)을 api.ts 에서 이 모양으로 바꾼다. */
 export type ObservationCatalog = {
-  status: 'catalog_available' | 'awaiting_catalog';
-  scope: string;
+  school_level: string;
   codes: ObservationCode[];
+  /** 서버가 준 영역 제목 (없으면 AREAS 의 title) */
+  areaTitles: Partial<Record<AreaCode, string>>;
+  intensities: Option<Intensity>[];
+  places: Option<Place>[];
 };
 
 /**
- * name: 탭 이름(디자인 4). title: 항목 목록 위 제목.
- * 디자인에는 E의 "정서·심리"만 나와 있어 나머지 title 은 항목 내용을 보고 붙였다.
+ * name: 탭 이름(디자인 4). title: 서버가 영역 제목을 주지 않을 때 쓰는 기본값.
  */
 export const AREAS: readonly { code: AreaCode; name: string; title: string }[] = [
   { code: 'L', name: '학습', title: '학습·진로' },
@@ -40,24 +43,33 @@ export const AREAS: readonly { code: AreaCode; name: string; title: string }[] =
 
 export const STRENGTH = { code: 'S', name: '강점', title: '강점' } as const;
 
-export const INTENSITIES = ['약', '중', '강'] as const;
-export type Intensity = (typeof INTENSITIES)[number];
+export const DEFAULT_INTENSITIES: Option<Intensity>[] = [
+  { code: 'LOW', label: '약' },
+  { code: 'MEDIUM', label: '중' },
+  { code: 'HIGH', label: '강' },
+];
 
-export const LOCATIONS = ['교실', '복도', '급식실', '보건실', '기타'] as const;
-export type Location = (typeof LOCATIONS)[number];
+export const DEFAULT_PLACES: Option<Place>[] = [
+  { code: 'CLASSROOM', label: '교실' },
+  { code: 'HALLWAY', label: '복도' },
+  { code: 'CAFETERIA', label: '급식실' },
+  { code: 'HEALTH_ROOM', label: '보건실' },
+  { code: 'OTHER', label: '기타' },
+];
 
-/** 서버 검증 한도 */
+/** 서버 검증 한도 (POST /api/observations) */
 export const LIMITS = {
-  observationCodes: 30,
+  observationCodes: 40,
   strengthCodes: 4,
-  memo: 4000,
-  content: 2000,
+  memo: 1000,
 } as const;
 
 /** 시연 모드(EXPO_PUBLIC_API_URL 없음)에서 쓰는 고등학교 코드표. 서버 시드와 같다. */
 export const DEMO_CATALOG: ObservationCatalog = {
-  status: 'catalog_available',
-  scope: 'high_school',
+  school_level: 'HIGH',
+  areaTitles: {},
+  intensities: DEFAULT_INTENSITIES,
+  places: DEFAULT_PLACES,
   codes: [
     { code: 'L01', category: 'L', label: '수업 중 졸음', example: '여러 교과에서 거의 매시간 자고 있음' },
     { code: 'L02', category: 'L', label: '과제 미제출', example: '수행평가·실습 과제를 반복해서 내지 않음' },

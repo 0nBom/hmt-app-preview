@@ -23,8 +23,8 @@ import { useAsync } from '@/lib/useAsync';
 export default function CrisisScreen() {
   const student = useStudentParams();
   const codes = useAsync(
-    `crisis-codes:${student.id}`,
-    () => fetchCrisisCodes(student.id),
+    'crisis-codes',
+    () => fetchCrisisCodes(),
     (e) => crisisErrorMessage(e, '위기 항목을 불러오지 못했어요.'),
   );
   const [selected, setSelected] = useState<CrisisCode | null>(null);

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "465058955936",
+    "project_id": "onbom-hmt",
+    "storage_bucket": "onbom-hmt.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:465058955936:android:11c2a6bd1cabcb8a0b7fc5",
+        "android_client_info": {
+          "package_name": "kr.onbom.hmt"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBo0zJd3v190QeQUj6ixhXDkK7Yws_qVBE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

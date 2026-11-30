@@ -45,7 +45,7 @@ function seed(
     observations: obs.filter((s) => s.category !== 'S'),
     strengths: obs.filter((s) => s.category === 'S'),
     intensity: null,
-    location: null,
+    place: null,
     memo: null,
     support_status: support,
   };
@@ -63,43 +63,30 @@ function withEditState(r: ObservationRecord): ObservationRecord {
 }
 
 function apply(base: ObservationRecord, data: ObservationInput | ObservationEdit): ObservationRecord {
-  if ('observation_codes' in data) {
-    return {
-      ...base,
-      format: 'coded',
-      category: byCode.get(data.observation_codes[0])?.category ?? null,
-      content: null,
-      observations: selections(data.observation_codes),
-      strengths: selections(data.strength_codes),
-      intensity: data.intensity ?? null,
-      location: data.location ?? null,
-      memo: data.memo ?? null,
-    };
-  }
   return {
     ...base,
-    format: 'legacy',
-    category: data.category,
-    content: data.content,
-    observations: [],
-    strengths: [],
-    intensity: null,
-    location: null,
-    memo: null,
+    format: 'coded',
+    category: byCode.get(data.item_codes[0])?.category ?? null,
+    content: null,
+    observations: selections(data.item_codes),
+    strengths: selections(data.strength_codes),
+    intensity: data.intensity,
+    place: data.place,
+    memo: data.memo || null,
   };
 }
 
 export function demoCreate(
   input: ObservationInput,
-  info: { name: string; reference: string },
+  info: { id: string; reference: string },
 ): ObservationRecord {
   const now = Date.now();
   const id = `demo-new-${++seq}`;
   const record = apply(
     {
       id,
-      student_id: input.student_id,
-      student: { id: input.student_id, reference: info.reference, display_name: info.name },
+      student_id: info.id,
+      student: { id: info.id, reference: info.reference, display_name: input.student.name },
       category: null,
       content: null,
       created_at: new Date(now).toISOString(),
@@ -110,7 +97,7 @@ export function demoCreate(
       observations: [],
       strengths: [],
       intensity: null,
-      location: null,
+      place: null,
       memo: null,
       support_status: null,
     },

@@ -12,12 +12,15 @@ type Props = {
   title: string;
   subtitle?: string;
   right?: ReactNode;
+  /** 탭 첫 화면처럼 돌아갈 곳이 없으면 false */
+  showBack?: boolean;
 };
 
 /** 뒤로가기 + 제목(+ 보조 문구) 상단 바 */
-export function BackHeader({ title, subtitle, right }: Props) {
+export function BackHeader({ title, subtitle, right, showBack = true }: Props) {
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, !showBack && styles.barNoBack]}>
+      {showBack && (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="뒤로"
@@ -27,7 +30,8 @@ export function BackHeader({ title, subtitle, right }: Props) {
       >
         <Image source={BACK} style={styles.icon} />
       </Pressable>
-      <View style={styles.titles}>
+      )}
+      <View style={[styles.titles, !showBack && styles.titlesNoBack]}>
         <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
           {title}
         </Text>
@@ -49,6 +53,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
+  barNoBack: { paddingLeft: 20 },
+  titlesNoBack: { marginLeft: 0 },
   back: { width: 22, height: 22 },
   icon: { width: 22, height: 22 },
   pressed: { opacity: 0.5 },

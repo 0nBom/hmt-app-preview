@@ -11,15 +11,6 @@ export function CheckIcon({ size = 14, color = '#fff' }: IconProps) {
   );
 }
 
-export function LockIcon({ size = 13, color = '#4A5552' }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-      <Rect x={3.5} y={7} width={9} height={6.5} rx={1.2} stroke={color} strokeWidth={1.3} />
-      <Path d="M5.5 7V5.2a2.5 2.5 0 015 0V7" stroke={color} strokeWidth={1.3} />
-    </Svg>
-  );
-}
-
 export function ClockIcon({ size = 22, color = '#B4610F' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

@@ -11,6 +11,7 @@ type Stored<T> = { key: string; attempt: number; value: AsyncState<T> };
 /**
  * key 가 바뀌거나 reload 하면 load 를 다시 부른다. key 가 null 이면 부르지 않는다(idle).
  * reload 중에는 이전 데이터를 그대로 보여주고 refreshing 만 true 로 둔다.
+ * 세션이 끝난 오류(AUTHENTICATION_REQUIRED 등)는 api/client 가 감지해 AuthProvider 가 로그인 화면으로 보낸다.
  */
 export function useAsync<T>(
   key: string | null,
@@ -27,7 +28,8 @@ export function useAsync<T>(
       .then((data): AsyncState<T> => ({ state: 'ready', data, refreshing: false }))
       .catch((error): AsyncState<T> => ({ state: 'error', message: errorMessage(error), error }))
       .then((value) => {
-        if (alive) setResult({ key, attempt, value });
+        if (!alive) return;
+        setResult({ key, attempt, value });
       });
     return () => {
       alive = false;

@@ -79,8 +79,14 @@ export default function CrisisSentScreen() {
                   받을 담당자가 아직 설정되지 않았어요. 교감이나 전문상담교사에게 직접 알려주세요.
                 </Text>
               </View>
-            ) : (
+            ) : s.recipients.length > 0 ? (
               s.recipients.map((r, i) => <RecipientRow key={i} recipient={r} />)
+            ) : (
+              s.recipient_count != null && (
+                <View style={styles.recipient}>
+                  <Text style={styles.recipientName}>학교 설정에 맞는 담당자 {s.recipient_count}명</Text>
+                </View>
+              )
             )}
 
             {!pushReady && (

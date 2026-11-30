@@ -16,7 +16,7 @@ export default function ContactScreen() {
   const { phone, setPhone, extension, setExtension, privacyAgreed, setPrivacyAgreed } = useOnboarding();
   const [submitted, setSubmitted] = useState(false);
   const extRef = useRef<TextInputRef>(null);
-  const { submit, submitting, error } = useSubmitDutyRequest();
+  const { submit, submitting, error } = useSubmitDutyRequest({ withContact: true });
 
   const phoneError = submitted && !isValidPhone(phone) ? '휴대폰 번호를 정확히 입력해주세요.' : undefined;
   const agreeError = submitted && !privacyAgreed;
@@ -24,7 +24,6 @@ export default function ContactScreen() {
   const next = () => {
     setSubmitted(true);
     if (!isValidPhone(phone) || !privacyAgreed) return;
-    // 연락처 저장 API(PUT /api/me/crisis-contact)는 백엔드 미구현이라 직무 신청만 보낸다.
     submit();
   };
 
