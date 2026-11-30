@@ -1,7 +1,8 @@
 /**
  * 위기 신호(C) API. 기준: 학맞통 클라우드.openapi.json
  * - POST /api/me/crisis-alerts                  알림 만들기 → { id, state, recipient_count, routing_warning }
- * - GET  /api/me/crisis-alerts                  내가 받은 알림 목록 (수신자 화면용)
+ * - GET  /api/me/crisis-alerts                  내가 받은 알림 목록 (수신자 화면용). 무효 커서는 422
+ * - GET  /api/me/crisis-alerts/unread-count     확인하지 않은 받은 알림 수
  * - POST /api/me/crisis-alerts/{alert_id}/ack   받은 알림 확인
  * - GET/PUT/DELETE /api/me/crisis-contact       위기 알림 연락처
  *
@@ -83,6 +84,8 @@ export type ReceivedCrisisAlert = {
   crisis_code: CrisisCode;
   content: string;
   created_at: string;
+  /** PRIMARY: 처음 받은 알림 / SECONDARY: 아무도 10분 안에 확인하지 않아 학교 관리자에게 넘어온 알림 */
+  delivery_stage: 'PRIMARY' | 'SECONDARY';
   acknowledged_at: string | null;
 };
 
@@ -122,6 +125,11 @@ export function fetchReceivedCrisisAlerts(before?: string): Promise<{
   const q = new URLSearchParams({ limit: '50' });
   if (before) q.set('before', before);
   return apiGet(`/api/me/crisis-alerts?${q}`);
+}
+
+/** GET /api/me/crisis-alerts/unread-count — 현재 수신 권한이 있는 미확인 알림 수 */
+export function fetchUnreadCrisisCount(): Promise<{ unread_count: number }> {
+  return apiGet('/api/me/crisis-alerts/unread-count');
 }
 
 export function acknowledgeCrisisAlert(id: string): Promise<{ id: string; acknowledged_at: string }> {

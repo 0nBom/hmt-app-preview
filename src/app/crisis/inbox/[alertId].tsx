@@ -107,6 +107,13 @@ export default function ReceivedAlertScreen() {
         </SafeAreaView>
 
         <ScrollView style={styles.flex} contentContainerStyle={styles.body}>
+          {a.delivery_stage === 'SECONDARY' && (
+            <View style={styles.status}>
+              <Text style={styles.statusText}>
+                처음 받은 담당자가 10분 동안 확인하지 않아 학교 관리자에게 넘어온 알림이에요.
+              </Text>
+            </View>
+          )}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>기록 내용</Text>
             <Text style={styles.content}>{a.content}</Text>

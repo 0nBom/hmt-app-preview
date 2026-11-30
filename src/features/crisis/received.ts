@@ -10,6 +10,7 @@ import {
   acknowledgeCrisisAlert,
   CRISIS_CODES,
   fetchReceivedCrisisAlerts,
+  fetchUnreadCrisisCount,
   type CrisisCode,
   type ReceivedCrisisAlert,
 } from './api';
@@ -32,10 +33,16 @@ export function fetchReceivedAlerts(before?: string): Promise<ReceivedAlertPage>
   return fetchReceivedCrisisAlerts(before);
 }
 
-/**
- * 받은 알림 한 건. 수신자용 상세 API가 아직 없어 수신함을 넘기며 찾는다.
- * (푸시 알림으로 들어올 때 alert_id 만 있으므로 필요)
- */
+/** 확인하지 않은 받은 알림 수. 불러온 페이지가 아니라 서버 전체 기준이다. */
+export async function fetchUnreadCount(): Promise<number> {
+  if (!isApiConfigured) return DEMO_INBOX.filter((a) => !a.acknowledged_at).length;
+  return (await fetchUnreadCrisisCount()).unread_count;
+}
+
+/** 무효한 커서(422). 직무·권한이 바뀌었으니 첫 페이지부터 다시 불러야 한다. */
+export const isInvalidCursor = (e: unknown) => e instanceof ApiError && e.code === 'INVALID_REQUEST';
+
+/** 받은 알림 한 건. 수신자용 단건 API가 없어 수신함을 넘기며 찾는다. */
 export async function fetchReceivedAlert(id: string): Promise<ReceivedAlert> {
   let before: string | undefined;
   for (let page = 0; page < 5; page++) {
@@ -74,7 +81,7 @@ const DEMO_STUDENT_NAMES: Record<string, string> = {
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
-/** 시연용 수신함. 푸시 테스트의 id(demo-received-2)와 맞춘다. */
+/** 시연용 수신함 */
 const DEMO_INBOX: ReceivedAlert[] = [
   {
     id: 'demo-received-2',
@@ -82,6 +89,7 @@ const DEMO_INBOX: ReceivedAlert[] = [
     crisis_code: 'C03',
     content: 'C03 신체 학대 의심',
     created_at: minutesAgo(12),
+    delivery_stage: 'SECONDARY',
     acknowledged_at: null,
   },
   {
@@ -90,6 +98,7 @@ const DEMO_INBOX: ReceivedAlert[] = [
     crisis_code: 'C07',
     content: 'C07 가출·연락 두절',
     created_at: minutesAgo(60 * 26),
+    delivery_stage: 'PRIMARY',
     acknowledged_at: minutesAgo(60 * 25),
   },
 ];

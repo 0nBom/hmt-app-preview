@@ -2,16 +2,15 @@ import type { Href } from 'expo-router';
 
 /**
  * 푸시 data 와 화면 연결. 백엔드와 맞춘 계약:
- * - { type: "crisis_alert", id }
- * - { type: "meeting_convocation", event: "created" | "updated" | "cancelled", id }
- * 학생 정보는 푸시에 담지 않으므로 화면이 id 로 상세 API 를 다시 부른다.
+ * - { type: "crisis_alert" }
+ * - { type: "meeting_convocation" }
+ * 푸시에는 알림 ID·학생 정보를 담지 않으므로 목록 화면을 열고, 사용자가 거기서 고른다.
  */
 export function hrefForNotification(data: unknown): Href | null {
   if (!data || typeof data !== 'object') return null;
-  const { type, id } = data as { type?: unknown; id?: unknown };
-  if (typeof id !== 'string' || !id) return null;
-  if (type === 'crisis_alert') return { pathname: '/crisis/inbox/[alertId]', params: { alertId: id } };
-  if (type === 'meeting_convocation') return { pathname: '/meeting/[convocationId]', params: { convocationId: id } };
+  const { type } = data as { type?: unknown };
+  if (type === 'crisis_alert') return '/crisis/inbox';
+  if (type === 'meeting_convocation') return '/meeting';
   return null;
 }
 

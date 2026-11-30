@@ -1,20 +1,25 @@
 /**
- * 푸시 토큰 API. 백엔드에 요청한 계약 (아직 서버 미구현):
- * - PUT    /api/me/push-token  { token: "ExponentPushToken[...]", platform: "ANDROID" | "IOS" } → 204
- * - DELETE /api/me/push-token  → 204
+ * 푸시 토큰 API. 기준: hmt-backend codex/crisis-escalation 브랜치 (아직 main 미병합)
+ * - PUT    /api/me/push-subscription  { platform: "ANDROID" | "IOS", token: "ExponentPushToken[...]" }
+ *          → { registered, platform, updated_at }
+ * - DELETE /api/me/push-subscription  → { state: "DELETED" }
  *
- * 서버에 경로가 없으면(404) 조용히 넘어간다. 푸시는 부가 기능이라 앱 사용을 막지 않는다.
+ * 서버에 경로가 없거나(404) 서버 발송이 꺼져 있으면(503 PUSH_NOT_CONFIGURED) 조용히 넘어간다.
+ * 푸시는 부가 기능이라 앱 사용을 막지 않는다.
  */
 import { ApiError, apiDelete, apiPut, isApiConfigured } from '@/lib/api/client';
 
 export type PushPlatform = 'ANDROID' | 'IOS';
 
+const isPushUnavailable = (e: unknown) =>
+  e instanceof ApiError && (e.status === 404 || e.code === 'PUSH_NOT_CONFIGURED');
+
 export async function registerPushToken(token: string, platform: PushPlatform): Promise<void> {
   if (!isApiConfigured) return;
   try {
-    await apiPut('/api/me/push-token', { token, platform });
+    await apiPut('/api/me/push-subscription', { platform, token });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return;
+    if (isPushUnavailable(e)) return;
     throw e;
   }
 }
@@ -23,9 +28,9 @@ export async function registerPushToken(token: string, platform: PushPlatform): 
 export async function deletePushToken(): Promise<void> {
   if (!isApiConfigured) return;
   try {
-    await apiDelete('/api/me/push-token');
+    await apiDelete('/api/me/push-subscription');
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return;
+    if (isPushUnavailable(e)) return;
     throw e;
   }
 }
