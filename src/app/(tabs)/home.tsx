@@ -106,8 +106,8 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="위기 신호 바로 알리기. 자해, 학대 등"
-            // 위기 신호도 먼저 학생을 골라야 해서 학생 찾기로 보낸다
-            onPress={() => openRecord()}
+            // 학생을 고르면 관찰 기록을 거치지 않고 바로 위기 신호 알리기로 간다
+            onPress={() => openRecord({ purpose: 'crisis' })}
             style={({ pressed }) => [styles.crisis, pressed && styles.crisisPressed]}
           >
             <AlertIcon />

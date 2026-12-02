@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,10 +7,12 @@ import { BellIcon, CheckIcon, PhoneIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { crisisErrorMessage, fetchCrisisAlert, type CrisisRecipient } from '@/features/crisis/api';
-import { goBack } from '@/features/students/StudentHeader';
 import { useAsync } from '@/lib/useAsync';
 
 const call = (n: string) => Linking.openURL(`tel:${n}`).catch(() => undefined);
+
+/** 알림을 마치면 학생 찾기·위기 신호 화면을 모두 닫고 홈으로 돌아간다 */
+const goHome = () => router.dismissTo('/home');
 
 /** 6. 위기 알림 후 기록자 안내 */
 export default function CrisisSentScreen() {
@@ -34,7 +36,7 @@ export default function CrisisSentScreen() {
             <>
               <Text style={styles.error}>{status.message}</Text>
               <LinkButton label="다시 불러오기" onPress={status.reload} />
-              <LinkButton label="닫기" onPress={goBack} />
+              <LinkButton label="닫기" onPress={goHome} />
             </>
           ) : (
             <ActivityIndicator color={colors.crisis} />
@@ -140,7 +142,7 @@ export default function CrisisSentScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            onPress={goBack}
+            onPress={goHome}
             style={({ pressed }) => [styles.closeBtn, pressed && styles.closePressed]}
           >
             <Text style={styles.closeLabel}>닫기</Text>

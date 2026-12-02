@@ -13,7 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackHeader } from '@/components/BackHeader';
-import { openRecord } from '@/features/record/openRecord';
+import { openRecord, parsePurpose } from '@/features/record/openRecord';
+import { CrisisPickNotice } from '@/features/students/CrisisPickNotice';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH } from '@/constants/theme';
 import { fetchClassRoster } from '@/features/students/api';
@@ -35,7 +36,8 @@ const PHOTO_RATIO = 84 / 111;
 export default function ClassPhotosScreen() {
   usePreventCapture();
 
-  const params = useLocalSearchParams<{ grade: string; classNo: string }>();
+  const params = useLocalSearchParams<{ grade: string; classNo: string; purpose?: string }>();
+  const purpose = parsePurpose(params.purpose);
   const grade = Number(params.grade);
   const classNo = Number(params.classNo);
   const roster = useAsync(() => fetchClassRoster(grade, classNo), [grade, classNo]);
@@ -93,6 +95,12 @@ export default function ClassPhotosScreen() {
           </View>
         )}
 
+        {purpose === 'crisis' && (
+          <View style={styles.crisisNotice}>
+            <CrisisPickNotice />
+          </View>
+        )}
+
         <View style={styles.notice}>
           <Image source={SHIELD} style={styles.noticeIcon} />
           <Text style={styles.noticeText}>사진은 앱 안에서만 보여요 · 저장과 캡처가 막혀 있어요</Text>
@@ -117,6 +125,7 @@ export default function ClassPhotosScreen() {
                 onPress={() =>
                   // 관찰 기록 저장은 학년·반·번호·이름으로 학생을 찾으므로 모두 넘긴다
                   openRecord({
+                    purpose,
                     student: {
                       studentId: item.id,
                       name: item.name,
@@ -134,7 +143,9 @@ export default function ClassPhotosScreen() {
         )}
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>얼굴을 누르면 바로 기록 화면으로 넘어가요</Text>
+          <Text style={styles.footerText}>
+            {purpose === 'crisis' ? '얼굴을 누르면 바로 위기 신호 알리기로 넘어가요' : '얼굴을 누르면 바로 기록 화면으로 넘어가요'}
+          </Text>
         </View>
       </View>
     </SafeAreaView>
@@ -213,6 +224,7 @@ const styles = StyleSheet.create({
   noticeIcon: { width: 14, height: 14 },
   noticeText: { fontSize: 12, lineHeight: 17, color: colors.blueInk },
 
+  crisisNotice: { paddingHorizontal: SIDE, paddingTop: 12 },
   loading: { marginTop: 40 },
   error: { margin: 20, fontSize: 13, color: colors.danger },
   empty: { marginTop: 24, textAlign: 'center', fontSize: 13, color: colors.ink2 },
