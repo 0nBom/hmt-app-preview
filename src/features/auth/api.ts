@@ -19,7 +19,7 @@
  *   POST /api/security/actions/options { action: PASSWORD_CHANGE, current_password, new_password }
  *   → 패스키 서명 → POST /api/security/actions/verify → { state: SIGNED_OUT } (모든 세션 종료, 다시 로그인)
  */
-import { apiGet, apiPost, ApiError, markSignedOut } from '@/lib/api/client';
+import { apiGet, apiPost, ApiError, isDevSession, markSignedOut } from '@/lib/api/client';
 
 export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
 export type SessionNext = 'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'READY';
@@ -100,9 +100,27 @@ export function login(loginId: string, password: string): Promise<{ state: 'PRIM
   return apiPost('/api/auth/login', { login_id: loginId.trim(), password });
 }
 
-/** GET /api/auth/session — 세션이 없으면 AUTHENTICATION_REQUIRED */
-export function fetchSession(): Promise<Session> {
-  return apiGet<Session>('/api/auth/session');
+/**
+ * GET /api/auth/session — 세션이 없으면 AUTHENTICATION_REQUIRED
+ * 개발용 로컬 서버는 next 없이 { state: ACTIVE, login_id } 만 준다. 그때는 READY 로 본다.
+ */
+export async function fetchSession(): Promise<Session> {
+  const s = await apiGet<Session>('/api/auth/session');
+  if (isDevSession && !s.next && s.state === 'ACTIVE') return { ...s, next: 'READY' };
+  return s;
+}
+
+// ---- 개발용 가짜 세션 (isDevSession 일 때만) ----
+
+export type DevSessionInput = { school_id: string; year: number; grade?: number; classroom?: number };
+
+/**
+ * POST /api/dev/session — hmt-web-preview 의 "개발용 세션 시작"과 같은 요청.
+ * 인증 없이 학교 코드·학년도(선택: 학년·반) 범위의 세션 쿠키(hmt_dev_session)를 받는다.
+ * 서버가 HMT_LOCAL_DEV_SESSION=1 로 켜져 있지 않으면 410.
+ */
+export function startDevSession(input: DevSessionInput): Promise<{ state: 'ACTIVE'; login_id: string }> {
+  return apiPost('/api/dev/session', input);
 }
 
 /** GET /api/me — ACTIVE 세션 + 등록된 앱 기기가 필요하다. */
@@ -276,4 +294,16 @@ const MESSAGES: Record<string, string> = {
 export function authErrorMessage(e: unknown, fallback = '로그인하지 못했어요. 다시 시도해주세요.'): string {
   const code = e instanceof ApiError ? e.code : '';
   return MESSAGES[code] ?? fallback;
+}
+
+/** 개발용 가짜 세션 오류 문구. 로컬 서버는 오류 코드 없이 상태만 주는 경우가 있다. */
+export function devSessionErrorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 410) return '로컬 서버의 개발용 세션이 꺼져 있어요. HMT_LOCAL_DEV_SESSION=1 로 서버를 실행해주세요.';
+    // 로컬 서버는 Host 가 localhost·127.0.0.1 일 때만 받는다(실기기에서 PC IP 로 붙으면 400)
+    if (e.status === 400) return '로컬 서버가 요청을 거절했어요. localhost 로 연결해주세요(Android 에뮬레이터는 adb reverse).';
+    if (e.status === 422) return '학교 코드·학년도·학년·반을 확인해주세요.';
+    if (e.code === 'NETWORK_ERROR' || e.code === 'TIMEOUT') return '로컬 서버(8766)에 연결할 수 없어요. 서버가 켜져 있는지 확인해주세요.';
+  }
+  return authErrorMessage(e, '개발용 세션을 만들지 못했어요. 다시 시도해주세요.');
 }

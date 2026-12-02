@@ -1,17 +1,20 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 
-import { ApiError, markSignedIn } from '@/lib/api/client';
+import { ApiError, isApiConfigured, markSignedIn } from '@/lib/api/client';
 import {
   activationOptions,
   activationVerify,
   authErrorMessage,
+  devSessionErrorMessage,
   fetchSession,
   issuedActivationOptions,
   issueRegistrationCode,
   login,
   passkeyOptions,
   passkeyVerify,
+  startDevSession,
+  type DevSessionInput,
   type Session,
 } from './api';
 import { useAuth } from './AuthContext';
@@ -68,14 +71,16 @@ export function useSignIn() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const run = async (task: () => Promise<void>) => {
+  const run = async (task: () => Promise<void>, message = authErrorMessage) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       await task();
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'TRANSFER_CONFIRMATION_REQUIRED') {
+      if (message !== authErrorMessage) {
+        setError(message(e));
+      } else if (e instanceof ApiError && e.code === 'TRANSFER_CONFIRMATION_REQUIRED') {
         setStep('transfer');
       } else if (e instanceof ApiError && (e.code === 'SESSION_CHANGED' || e.code === 'STATE_CONFLICT')) {
         setStep('credentials');
@@ -91,10 +96,27 @@ export function useSignIn() {
   const signIn = (loginId: string, password: string) =>
     run(async () => {
       setNotice(null);
+      // 시연 모드: 서버가 없으니 형식만 맞으면 통과시키고 패스키 없이 직무 신청부터 보여준다
+      if (!isApiConfigured) {
+        setLoginId(loginId.trim());
+        router.replace('/onboarding/role');
+        return;
+      }
       await login(loginId, password);
       follow(await fetchSession());
     });
 
+
+  /**
+   * 개발 전용(isDevSession): hmt-web-preview 와 같은 로컬 서버에 가짜 세션을 만든다.
+   * 웹에서 명렬표를 올린 학교 코드·학년도를 넣으면 같은 학생 목록을 본다.
+   */
+  const signInDev = (input: DevSessionInput) =>
+    run(async () => {
+      setNotice(null);
+      await startDevSession(input);
+      follow(await fetchSession());
+    }, devSessionErrorMessage);
 
   const verifyPasskey = (approveTransfer = false) =>
     run(async () => {
@@ -124,6 +146,11 @@ export function useSignIn() {
    */
   const activateIssued = (input: { login_id: string; activation_code: string; password: string }) =>
     run(async () => {
+      if (!isApiConfigured) {
+        setStep('credentials');
+        setNotice('시연 모드라 계정을 켠 것으로 처리했어요. 방금 정한 비밀번호로 로그인해주세요.');
+        return;
+      }
       const { ceremony_id, publicKey } = await issuedActivationOptions(input);
       await activationVerify(ceremony_id, await createPasskey(publicKey));
       setStep('credentials');
@@ -136,5 +163,5 @@ export function useSignIn() {
     setStep(s);
   };
 
-  return { step, busy, error, notice, signIn, activateIssued, verifyPasskey, registerPasskey, goTo };
+  return { step, busy, error, notice, signIn, signInDev, activateIssued, verifyPasskey, registerPasskey, goTo };
 }

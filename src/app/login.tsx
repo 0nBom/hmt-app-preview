@@ -7,9 +7,11 @@ import { Screen } from '@/components/Screen';
 import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors, radius } from '@/constants/theme';
+import { DevSessionForm } from '@/features/auth/DevSessionForm';
 import { isPasskeySupported } from '@/features/auth/passkey';
 import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
 import { useSignIn } from '@/features/auth/useSignIn';
+import { isApiConfigured, isDevSession } from '@/lib/api/client';
 
 const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
 /** 관리자가 발급한 일회용 활성화 코드 (서버 IssuedActivationInput: 43자) */
@@ -58,7 +60,8 @@ export default function LoginScreen() {
       <Text style={styles.okText}>{notice}</Text>
     </View>
   );
-  const passkeyNote = !isPasskeySupported && (
+  // 시연 모드에서는 패스키를 쓰지 않는다
+  const passkeyNote = isApiConfigured && !isPasskeySupported && (
     <View style={styles.note}>
       <Text style={styles.noteText}>
         이 기기에서는 패스키를 쓸 수 없어요. iOS 16·Android 9 이상에서 화면 잠금을 켜고, Expo Go 가 아닌 개발
@@ -78,6 +81,10 @@ export default function LoginScreen() {
       );
 
     case 'credentials': {
+      // 개발 전용: 웹 시안과 같은 로컬 서버의 가짜 세션 (EXPO_PUBLIC_DEV_SESSION=1)
+      if (isDevSession) {
+        return <DevSessionForm busy={flow.busy} error={flow.error} notice={notice} onStart={flow.signInDev} />;
+      }
       const submit = () => {
         setTried(true);
         if (!LOGIN_ID.test(loginId.trim()) || !password) return;
@@ -101,7 +108,11 @@ export default function LoginScreen() {
           }
         >
           <Title>학교 계정으로 로그인</Title>
-          <Description>아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.</Description>
+          <Description>
+            {isApiConfigured
+              ? '아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.'
+              : '시연 모드예요. 아이디와 비밀번호를 아무거나 넣으면 들어가요.'}
+          </Description>
           {noticeBox}
           <TextField
             label="아이디"
