@@ -135,6 +135,7 @@ export const AUTH_ERROR_CODES = new Set([
   'PRIMARY_AUTH_REQUIRED',
   'MFA_REQUIRED',
   'APP_DEVICE_REQUIRED',
+  'DEVICE_PROOF_REQUIRED',
 ]);
 
 export function isAuthError(e: unknown): boolean {

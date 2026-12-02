@@ -7,6 +7,8 @@
  *   3. next = PASSKEY                      POST /api/auth/passkey/options → WebAuthn → /verify → ACTIVE
  *      next = REGISTER_DEVICE              아직 패스키가 없다. 등록 코드(QR)로 /api/auth/activation/* 진행
  *      next = REGISTER_APP_DEVICE          이 앱 기기를 등록해야 한다 (패스키 2FA 후 120초 안)
+ *      next = VERIFY_APP_DEVICE            등록된 기기 키로 서명해야 세션이 ACTIVE 가 된다
+ *      (교육청·학교 관리자는 기기 단계 없이 READY)
  *      next = READY                        끝. 학생·관찰·위기 API 를 쓸 수 있다
  *
  * 계정은 관리자가 발급한다(앱에서 가입하지 않는다. /api/auth/signup 은 410 ADMIN_ACCOUNT_REQUIRED).
@@ -22,7 +24,8 @@
 import { apiGet, apiPost, ApiError, isDevSession, markSignedOut } from '@/lib/api/client';
 
 export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
-export type SessionNext = 'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'READY';
+export type SessionNext =
+  'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'VERIFY_APP_DEVICE' | 'READY';
 
 export type Session = { state: SessionState; login_id: string; next: SessionNext };
 
@@ -86,12 +89,20 @@ export type AppPlatform = 'IOS' | 'ANDROID';
 
 export type AppDevice = { id: string; platform: AppPlatform; verified_at: string };
 
+/**
+ * 기기 키 챌린지 (protocol hmt-device-key-v1). binding_hash(64자리 hex)를 디코딩한 32바이트를
+ * 기기 키로 ECDSA SHA-256 서명한다. 120초 안에 한 번만 쓸 수 있다.
+ */
 export type AppDeviceChallenge = {
   challenge_id: string;
   challenge: string;
   binding_hash: string;
   expires_in: number;
+  protocol: 'hmt-device-key-v1';
+  purpose: 'REGISTER' | 'AUTHENTICATE';
 };
+
+export type AppDeviceProof = { challenge_id: string; challenge: string; signature: string };
 
 // ---- 로그인 ----
 
@@ -183,7 +194,7 @@ export function passkeyOptions(approveTransfer = false): Promise<AssertionOption
 export function passkeyVerify(
   ceremonyId: string,
   credential: AssertionCredential,
-): Promise<{ state: 'ACTIVE' }> {
+): Promise<{ state: 'PRIMARY_VERIFIED' | 'ACTIVE'; next: SessionNext }> {
   return apiPost('/api/auth/passkey/verify', { ceremony_id: ceremonyId, credential });
 }
 
@@ -235,27 +246,39 @@ export function setRecoveryPassword(
   return apiPost('/api/auth/recovery/password', { activation_code: activationCode.trim(), password });
 }
 
-// ---- 앱 기기 등록 ----
+// ---- 앱 기기 (기기 키 등록·서명) ----
 
-export function fetchAppDevice(): Promise<{ device: AppDevice | null }> {
+/** GET /api/devices/app — session_verified: 지금 세션이 기기 키 서명을 마쳤는지 */
+export function fetchAppDevice(): Promise<{ device: AppDevice | null; session_verified: boolean }> {
   return apiGet('/api/devices/app');
 }
 
 /**
- * POST /api/devices/app/registration/options
- * 최근 120초 안에 패스키 2FA 를 마쳐야 한다(FRESH_MFA_REQUIRED). public_key 는 기기 보안 영역에서 만든
- * P-256 공개키(DER, base64). 받은 challenge·binding_hash 로 App Attest / Play Integrity 증명을 만든다.
+ * POST /api/devices/app/registration/options — next=REGISTER_APP_DEVICE 일 때.
+ * public_key 는 기기 키의 P-256 SPKI DER 표준 Base64. 패스키 2FA 후 120초 안이어야 한다(FRESH_MFA_REQUIRED).
  */
-export function appDeviceOptions(platform: AppPlatform, publicKey: string): Promise<AppDeviceChallenge> {
+export function appDeviceRegistrationOptions(
+  platform: AppPlatform,
+  publicKey: string,
+): Promise<AppDeviceChallenge> {
   return apiPost('/api/devices/app/registration/options', { platform, public_key: publicKey });
 }
 
-export function appDeviceVerify(input: {
-  challenge_id: string;
-  challenge: string;
-  evidence: string;
-}): Promise<AppDevice> {
-  return apiPost('/api/devices/app/registration/verify', input);
+/** POST /api/devices/app/registration/verify — 201. 공개키가 등록되고 지금 세션에도 연결된다. */
+export function appDeviceRegistrationVerify(proof: AppDeviceProof): Promise<AppDevice> {
+  return apiPost('/api/devices/app/registration/verify', proof);
+}
+
+/** POST /api/devices/app/authentication/options — next=VERIFY_APP_DEVICE 일 때. 공개키는 다시 보내지 않는다. */
+export function appDeviceAuthenticationOptions(): Promise<AppDeviceChallenge> {
+  return apiPost('/api/devices/app/authentication/options', {});
+}
+
+/** POST /api/devices/app/authentication/verify — 성공하면 세션이 ACTIVE 가 된다. */
+export function appDeviceAuthenticationVerify(
+  proof: AppDeviceProof,
+): Promise<{ state: 'ACTIVE'; device_id: string }> {
+  return apiPost('/api/devices/app/authentication/verify', proof);
 }
 
 // ---- 오류 문구 ----
@@ -269,6 +292,12 @@ const MESSAGES: Record<string, string> = {
   DEVICE_REGISTRATION_REQUIRED: '아직 등록된 패스키가 없어요. 이 기기에 패스키를 먼저 등록해주세요.',
   APP_DEVICE_REQUIRED: '이 앱 기기를 먼저 등록해야 해요.',
   APP_DEVICE_ALREADY_REGISTERED: '이미 등록된 앱 기기가 있어요. 학교 관리자에게 기기 초기화를 요청해주세요.',
+  DEVICE_PROOF_REQUIRED: '등록된 앱 기기 확인이 필요해요.',
+  INVALID_DEVICE_KEY: '기기 보안 키 형식이 맞지 않아요. 앱을 업데이트한 뒤 다시 시도해주세요.',
+  INVALID_DEVICE_SIGNATURE: '기기 확인에 실패했어요. 다시 시도해주세요.',
+  INVALID_DEVICE_CHALLENGE: '기기 확인 시간이 지났어요. 다시 시도해주세요.',
+  DEVICE_KEY_UNAVAILABLE: '이 앱에서는 기기 보안 키를 쓸 수 없어요. 학맞통 개발 빌드나 정식 앱으로 열어주세요.',
+  DEVICE_KEY_MISSING: '이 기기에 등록 키가 없어요. 앱을 다시 설치했거나 기기를 바꿨다면 학교 관리자에게 기기 초기화를 요청해주세요.',
   TRANSFER_CONFIRMATION_REQUIRED: '다른 곳에 로그인되어 있어요. 여기서 계속할지 확인해주세요.',
   SESSION_CHANGED: '로그인 상태가 바뀌었어요. 처음부터 다시 로그인해주세요.',
   INVALID_CEREMONY: '인증 시간이 지났어요. 다시 시도해주세요.',

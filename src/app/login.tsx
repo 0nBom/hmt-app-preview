@@ -201,15 +201,32 @@ export default function LoginScreen() {
       );
 
     case 'app-device':
+    case 'device-verify': {
+      const first = flow.step === 'app-device';
       return (
-        <Screen footer={<LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />}>
-          <Title>이 앱 기기를 등록해야 해요</Title>
+        <Screen
+          footer={
+            <>
+              {footerError}
+              {!flow.busy && flow.error && <Button label="다시 시도" onPress={flow.retryDevice} />}
+              <LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>{first ? '이 기기를 등록하고 있어요' : '등록된 기기인지 확인하고 있어요'}</Title>
           <Description>
-            학생 정보는 등록된 앱 기기에서만 열려요. 앱 기기 등록에는 기기 보안 키와 App Attest·Play Integrity
-            증명이 필요해서, 해당 모듈을 붙인 개발 빌드에서 진행할 수 있어요.
+            {first
+              ? '학생 정보는 등록된 기기에서만 열려요. 이 기기에 보안 키를 만들어 계정에 연결해요. 한 계정에 기기 하나만 등록할 수 있어요.'
+              : '이 기기에 보관한 보안 키로 확인하면 바로 들어가요.'}
           </Description>
+          {flow.busy && (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          )}
         </Screen>
       );
+    }
 
     case 'issued': {
       const errors = tried ? checkNewPassword('', newPassword, confirm) : {};

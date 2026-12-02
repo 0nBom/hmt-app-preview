@@ -1,0 +1,64 @@
+import { Platform } from 'react-native';
+
+import DeviceKey from '../../../modules/device-key';
+import { ApiError } from '@/lib/api/client';
+
+import {
+  appDeviceAuthenticationOptions,
+  appDeviceAuthenticationVerify,
+  appDeviceRegistrationOptions,
+  appDeviceRegistrationVerify,
+  type AppDeviceChallenge,
+  type AppDeviceProof,
+} from './api';
+
+/**
+ * 앱 기기 키 (hmt-backend docs/device-registration.md, protocol hmt-device-key-v1)
+ *
+ * 교사 등 일반 교직원은 패스키 뒤에 기기 키 확인을 거쳐야 업무 API 를 쓴다.
+ * - 처음(next=REGISTER_APP_DEVICE): 키를 만들고 공개키를 등록한 뒤 서명한다.
+ * - 다음부터(next=VERIFY_APP_DEVICE): 같은 키로 서명만 한다. 로그인마다 새 키를 만들지 않는다.
+ * 키는 Secure Enclave / AndroidKeyStore 에만 있고, 비밀키는 서버로 가지 않는다.
+ */
+
+function requireModule() {
+  if (!DeviceKey || Platform.OS === 'web') throw new ApiError('DEVICE_KEY_UNAVAILABLE', 0);
+  return DeviceKey;
+}
+
+/** 64자리 hex → 32바이트 → 표준 Base64 (hex 문자열 자체를 서명하지 않는다) */
+function hexToBase64(hex: string): string {
+  if (!/^[0-9a-f]{64}$/i.test(hex)) throw new ApiError('INVALID_DEVICE_CHALLENGE', 0);
+  let bin = '';
+  for (let i = 0; i < hex.length; i += 2) bin += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+  return btoa(bin);
+}
+
+async function prove(
+  challenge: AppDeviceChallenge,
+  purpose: AppDeviceChallenge['purpose'],
+): Promise<AppDeviceProof> {
+  if (challenge.protocol !== 'hmt-device-key-v1' || challenge.purpose !== purpose) {
+    throw new ApiError('INVALID_DEVICE_CHALLENGE', 0);
+  }
+  const signature = await requireModule().signAsync(hexToBase64(challenge.binding_hash));
+  return { challenge_id: challenge.challenge_id, challenge: challenge.challenge, signature };
+}
+
+/** next=REGISTER_APP_DEVICE: 이 기기에 새 키를 만들고 등록한다. 성공하면 세션이 ACTIVE 가 된다. */
+export async function registerAppDevice(): Promise<void> {
+  const module = requireModule();
+  // 서버에 등록된 키가 없다는 뜻이니(관리자 초기화 뒤 포함) 남아 있던 키는 버리고 새로 만든다
+  const publicKey = await module.createKeyAsync();
+  const platform = Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
+  const challenge = await appDeviceRegistrationOptions(platform, publicKey);
+  await appDeviceRegistrationVerify(await prove(challenge, 'REGISTER'));
+}
+
+/** next=VERIFY_APP_DEVICE: 등록해 둔 키로 서명해 세션을 활성화한다. */
+export async function verifyAppDevice(): Promise<void> {
+  const module = requireModule();
+  if (!(await module.getPublicKeyAsync())) throw new ApiError('DEVICE_KEY_MISSING', 0);
+  const challenge = await appDeviceAuthenticationOptions();
+  await appDeviceAuthenticationVerify(await prove(challenge, 'AUTHENTICATE'));
+}
