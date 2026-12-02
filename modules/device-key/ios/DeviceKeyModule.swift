@@ -52,11 +52,17 @@ public class DeviceKeyModule: Module {
     }
   }
 
-  private static func generateKey() throws -> SecKey {
-    var useEnclave = true
+  /// 시뮬레이터에는 Secure Enclave 가 없다
+  private static var hasSecureEnclave: Bool {
     #if targetEnvironment(simulator)
-      useEnclave = false
+      return false
+    #else
+      return true
     #endif
+  }
+
+  private static func generateKey() throws -> SecKey {
+    let useEnclave = hasSecureEnclave
 
     var error: Unmanaged<CFError>?
     guard let access = SecAccessControlCreateWithFlags(
@@ -123,7 +129,7 @@ public class DeviceKeyModule: Module {
   }
 }
 
-final class DeviceKeyException: Exception {
+final class DeviceKeyException: Exception, @unchecked Sendable {
   private let errorName: String
   private let detail: String?
 
