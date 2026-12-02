@@ -124,20 +124,20 @@ public class DeviceKeyModule: Module {
 }
 
 final class DeviceKeyException: Exception {
-  private let name: String
+  private let errorName: String
   private let detail: String?
 
-  init(_ name: String, _ cause: CFError? = nil) {
-    self.name = name
+  init(_ errorName: String, _ cause: CFError? = nil) {
+    self.errorName = errorName
     self.detail = cause.map { ($0 as Error).localizedDescription }
     super.init()
   }
 
   override var reason: String {
-    detail.map { "Device key error: \(name) (\($0))" } ?? "Device key error: \(name)"
+    detail.map { "Device key error: \(errorName) (\($0))" } ?? "Device key error: \(errorName)"
   }
 
   override var code: String {
-    "ERR_DEVICE_KEY_\(name)"
+    "ERR_DEVICE_KEY_\(errorName)"
   }
 }
