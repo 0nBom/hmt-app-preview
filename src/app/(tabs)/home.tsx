@@ -1,6 +1,17 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
@@ -8,6 +19,7 @@ import { LinkButton } from '@/components/Button';
 import {
   AlertIcon,
   BellIcon,
+  CheckIcon,
   ChevronRightIcon,
   ClockIcon,
   FaceFindIcon,
@@ -17,7 +29,7 @@ import {
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
-import { MY_CLASSES, SUPPORT_UPDATE_COUNT } from '@/features/home/data';
+import { MY_CLASSES } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
 import { meetingTime } from '@/features/meetings/format';
@@ -62,6 +74,7 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.frame}>
         <AppHeader />
+        <SavedNotice />
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text style={styles.greeting}>{staffName ? `${staffName} 선생님` : ' '}</Text>
           <Text style={styles.title} accessibilityRole="header">
@@ -159,19 +172,6 @@ export default function HomeScreen() {
             </Section>
           )}
 
-          {!isApiConfigured && SUPPORT_UPDATE_COUNT > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/my-records')}
-              style={({ pressed }) => [styles.update, pressed && styles.pressedFade]}
-            >
-              <View style={styles.updateDot} />
-              <Text style={styles.updateText}>
-                내가 남긴 기록 {SUPPORT_UPDATE_COUNT}건이 <Text style={styles.bold}>지원 중</Text>으로 바뀌었어요
-              </Text>
-              <ChevronRightIcon />
-            </Pressable>
-          )}
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -308,6 +308,78 @@ function TestNotificationRow() {
   );
 }
 
+const SAVED_NOTICE_MS = 5000;
+const SAVED_NOTICE_ANIM_MS = 220;
+
+/**
+ * 관찰 기록을 새로 저장하고 홈으로 돌아오면(saved 파라미터) 잠깐 "저장했어요"를 보여준다.
+ * 한 번 보여준 기록 id 는 기억해 두어, 다른 탭에 다녀와도 다시 뜨지 않는다. 새로 저장하면 id 가 바뀌어 또 뜬다.
+ * (setParams 로 지우면 그사이 다른 화면으로 옮겨 갔을 때 그 화면의 파라미터를 건드릴 수 있어 쓰지 않는다)
+ * 눈에 잘 띄도록 진한 초록 배경으로 위에서 내려오고, 사라질 때도 부드럽게 올라간다.
+ */
+function SavedNotice() {
+  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  const [hidden, setHidden] = useState<string | null>(null);
+  const visible = !!saved && saved !== hidden;
+  const [anim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!visible) return;
+    // Android 는 accessibilityLiveRegion 으로 읽어 주고, iOS 는 직접 알린다
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility('기록을 저장했어요');
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: SAVED_NOTICE_ANIM_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+    const t = setTimeout(() => {
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: SAVED_NOTICE_ANIM_MS,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(() => setHidden(saved));
+    }, SAVED_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [visible, saved, anim]);
+
+  if (!visible) return null;
+  return (
+    <Animated.View
+      style={[
+        styles.saved,
+        {
+          opacity: anim,
+          transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) }],
+        },
+      ]}
+      accessibilityLiveRegion="polite"
+    >
+      <View style={styles.savedCheck}>
+        <CheckIcon size={16} color={colors.primary} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={styles.savedText}>기록을 저장했어요</Text>
+        <Text style={styles.savedSub}>내 기록에서 다시 볼 수 있어요</Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="저장한 기록 보기"
+        hitSlop={8}
+        onPress={() => {
+          setHidden(saved);
+          router.push({ pathname: '/my-records', params: { saved } });
+        }}
+        style={({ pressed }) => [styles.savedLinkBox, pressed && styles.pressedFade]}
+      >
+        <Text style={styles.savedLink}>보기</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
@@ -416,6 +488,40 @@ const styles = StyleSheet.create({
   crisisLabel: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.crisis },
   crisisHint: { fontSize: 12, color: colors.crisis },
 
+  saved: {
+    marginHorizontal: GUTTER,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  savedCheck: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savedText: { fontSize: 15, fontWeight: '700', color: '#fff', letterSpacing: -0.3 },
+  savedSub: { fontSize: 12.5, color: 'rgba(255,255,255,0.85)', marginTop: 2 },
+  savedLinkBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  savedLink: { fontSize: 13, fontWeight: '700', color: '#fff' },
+
   section: { marginTop: 22 },
   sectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 12 },
 
@@ -444,20 +550,5 @@ const styles = StyleSheet.create({
   },
   studentName: { fontSize: 12.5, color: colors.ink2 },
 
-  update: {
-    marginTop: 22,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 22,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-  },
-  updateDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.blue },
-  updateText: { flex: 1, fontSize: 14, color: colors.ink2 },
-  bold: { fontWeight: '700', color: colors.ink },
   pressedFade: { opacity: 0.6 },
 });

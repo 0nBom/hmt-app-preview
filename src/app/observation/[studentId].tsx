@@ -148,7 +148,9 @@ function useSave(student: StudentRef, initial: ObservationRecord | null) {
         });
         idRef.current = null;
       }
-      router.dismissTo({ pathname: '/my-records', params: { saved: record.id } });
+      // 새 기록은 홈으로 돌아가 "저장했어요"를 띄우고, 내 기록에서 고친 기록은 내 기록으로 돌아간다
+      if (initial) router.dismissTo({ pathname: '/my-records', params: { saved: record.id } });
+      else router.dismissTo({ pathname: '/home', params: { saved: record.id } });
     } catch (e) {
       if (apiErrorCode(e) === 'IDEMPOTENCY_CONFLICT') idRef.current = null;
       setError(observationErrorMessage(e));
