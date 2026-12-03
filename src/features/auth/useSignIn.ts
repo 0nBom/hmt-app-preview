@@ -25,9 +25,11 @@ import { createPasskey, getPasskeyAssertion } from './passkey';
  *              기기 1대 제한은 서버의 앱 기기 등록이 맡는다.
  * register:    아직 패스키가 없음 → 이 기기에 패스키 등록
  * app-device:  앱 기기 등록 필요 (네이티브 증명 모듈이 필요해 아직 앱에서 진행할 수 없음)
+ * scan:        웹 로그인 화면의 기기 등록 QR을 읽어 이 기기에 패스키를 만든다 (KAN-89).
+ *              끝나면 아이디·비밀번호 → 패스키로 이어진다.
  */
 export type SignInStep =
-  'checking' | 'credentials' | 'issued' | 'passkey' | 'transfer' | 'register' | 'app-device';
+  'checking' | 'credentials' | 'issued' | 'passkey' | 'transfer' | 'register' | 'app-device' | 'scan';
 
 export function useSignIn() {
   const { setLoginId, signedIn } = useAuth();
@@ -119,6 +121,20 @@ export function useSignIn() {
 
 
   /**
+   * 웹에서 받은 기기 등록 QR 코드로 이 기기에 패스키를 만든다.
+   * bootstrap(client.ts) → activation/options → 패스키 생성 → activation/verify.
+   * 서버는 활성화 뒤 비밀번호+패스키 로그인을 다시 요구하고, 그 로그인에서 기기 키가 등록된다.
+   */
+  const activateWithQr = (registrationCode: string) =>
+    run(async () => {
+      setNotice(null);
+      const { ceremony_id, publicKey } = await activationOptions(registrationCode);
+      await activationVerify(ceremony_id, await createPasskey(publicKey));
+      setStep('credentials');
+      setNotice('패스키를 만들었어요. 아이디와 비밀번호로 로그인해주세요.');
+    });
+
+  /**
    * 관리자가 발급한 계정의 첫 활성화. 끝나면 서버가 비밀번호+패스키로 다시 로그인하라고 한다
    * (activation/verify → next=PASSWORD_AND_PASSKEY_LOGIN). 아이디는 로그인 화면에 채워 둔다.
    */
@@ -136,5 +152,5 @@ export function useSignIn() {
     setStep(s);
   };
 
-  return { step, busy, error, notice, signIn, activateIssued, verifyPasskey, registerPasskey, goTo };
+  return { step, busy, error, notice, signIn, activateIssued, verifyPasskey, registerPasskey, activateWithQr, goTo };
 }

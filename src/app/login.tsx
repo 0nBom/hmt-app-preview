@@ -1,15 +1,17 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 
 import { Button, LinkButton } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors, radius } from '@/constants/theme';
+import { QrScanner } from '@/features/auth/QrScanner';
 import { isPasskeySupported } from '@/features/auth/passkey';
 import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
 import { useSignIn } from '@/features/auth/useSignIn';
+import { isApiConfigured } from '@/lib/api/client';
 
 const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
 /** 관리자가 발급한 일회용 활성화 코드 (서버 IssuedActivationInput: 43자) */
@@ -45,6 +47,9 @@ export default function LoginScreen() {
   const codeRef = useRef<TextInputRef>(null);
   const newPasswordRef = useRef<TextInputRef>(null);
   const confirmRef = useRef<TextInputRef>(null);
+  // QR을 다시 읽을 때 스캐너를 새로 띄운다
+  const [scanKey, setScanKey] = useState(0);
+  const [scanHint, setScanHint] = useState<string | null>(null);
 
   const idError = tried && !LOGIN_ID.test(loginId.trim()) ? '아이디는 영문·숫자·._- 3~64자예요.' : undefined;
 
@@ -97,6 +102,16 @@ export default function LoginScreen() {
                   flow.goTo('issued');
                 }}
               />
+              {isApiConfigured && Platform.OS !== 'web' && (
+                <LinkButton
+                  label="웹에 뜬 QR로 이 기기 등록하기"
+                  onPress={() => {
+                    setScanHint(null);
+                    setScanKey((k) => k + 1);
+                    flow.goTo('scan');
+                  }}
+                />
+              )}
             </>
           }
         >
@@ -199,6 +214,46 @@ export default function LoginScreen() {
           </Description>
         </Screen>
       );
+
+    case 'scan': {
+      const rescan = () => {
+        setScanHint(null);
+        setScanKey((k) => k + 1);
+        flow.goTo('scan');
+      };
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              {!flow.busy && flow.error && <Button label="QR 다시 읽기" onPress={rescan} />}
+              <LinkButton label="아이디로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>웹에 뜬 QR을 비춰주세요</Title>
+          <Description>
+            컴퓨터에서 학맞통 웹에 로그인하면 기기 등록 QR이 나와요. QR을 읽으면 이 기기에 패스키를 만들어요. 그다음
+            아이디와 비밀번호로 로그인해주세요.
+          </Description>
+          {flow.busy ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : (
+            !flow.error && (
+              <QrScanner
+                key={scanKey}
+                onCode={flow.activateWithQr}
+                onInvalid={() => setScanHint('학맞통 기기 등록 QR이 아니에요. 웹에 뜬 QR을 비춰주세요.')}
+              />
+            )
+          )}
+          {scanHint && !flow.error && <Text style={styles.footerError}>{scanHint}</Text>}
+          {passkeyNote}
+        </Screen>
+      );
+    }
 
     case 'issued': {
       const errors = tried ? checkNewPassword('', newPassword, confirm) : {};

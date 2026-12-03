@@ -33,6 +33,13 @@
         {
           "color": "#1B7A64"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "웹에 뜬 기기 등록 QR을 읽으려고 카메라를 써요.",
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "scheme": "hmt",
