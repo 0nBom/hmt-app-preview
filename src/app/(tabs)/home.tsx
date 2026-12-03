@@ -33,11 +33,16 @@ import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getDuties } from '@/constants/duties';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
+import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
 import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 
 const GUTTER = 20;
+
+// 사진을 줄 수 없으면 사진으로 찾으라고 안내하지 않는다
+const FIND_TITLE = STUDENT_PHOTOS_AVAILABLE ? '얼굴 보고 찾아서 기록' : '반에서 찾아서 기록';
+const FIND_DESC = STUDENT_PHOTOS_AVAILABLE ? '이름을 몰라도 체육복 색과 사진으로' : '이름을 몰라도 체육복 색과 번호로';
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
@@ -87,7 +92,7 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="얼굴 보고 찾아서 기록. 이름을 몰라도 체육복 색과 사진으로"
+            accessibilityLabel={`${FIND_TITLE}. ${FIND_DESC}`}
             onPress={() => router.push('/find')}
             style={({ pressed }) => [styles.faceCard, pressed && styles.faceCardPressed]}
           >
@@ -95,8 +100,8 @@ export default function HomeScreen() {
               <FaceFindIcon color={colors.primary} />
             </View>
             <View style={styles.flex}>
-              <Text style={styles.faceTitle}>얼굴 보고 찾아서 기록</Text>
-              <Text style={styles.faceDesc}>이름을 몰라도 체육복 색과 사진으로</Text>
+              <Text style={styles.faceTitle}>{FIND_TITLE}</Text>
+              <Text style={styles.faceDesc}>{FIND_DESC}</Text>
             </View>
           </Pressable>
 

@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackHeader } from '@/components/BackHeader';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH } from '@/constants/theme';
-import { fetchClasses, fetchGrades } from '@/features/students/api';
+import { fetchClasses, fetchGrades, STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import type { ClassRoom, Grade } from '@/features/students/types';
 import { studentErrorMessage } from '@/features/students/errors';
 import { useAsync } from '@/features/students/useAsync';
@@ -98,7 +98,9 @@ function ClassGrid({ grade }: { grade: number }) {
         <Text style={styles.classTitle} accessibilityRole="header">
           {grade}학년 반·학과
         </Text>
-        <Text style={styles.classHint}>반을 누르면 사진이 나와요</Text>
+        <Text style={styles.classHint}>
+          {STUDENT_PHOTOS_AVAILABLE ? '반을 누르면 사진이 나와요' : '반을 누르면 학생 명단이 나와요'}
+        </Text>
       </View>
       {classes.error && (
         <Text style={styles.error}>{studentErrorMessage(classes.error, '반 목록을 불러오지 못했어요.')}</Text>
@@ -116,7 +118,7 @@ function ClassButton({ room }: { room: ClassRoom }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${room.classNo}반 ${room.department} 사진 보기`.replace(/\s+/g, ' ')}
+      accessibilityLabel={`${room.classNo}반 ${room.department} ${STUDENT_PHOTOS_AVAILABLE ? '사진' : '명단'} 보기`.replace(/\s+/g, ' ')}
       onPress={() =>
         router.push({
           pathname: '/find/[grade]/[classNo]',
