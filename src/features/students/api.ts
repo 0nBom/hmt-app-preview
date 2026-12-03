@@ -1,4 +1,4 @@
-import { apiGet, isApiConfigured } from '@/lib/api/client';
+import { apiGet, isApiConfigured, onSessionReset } from '@/lib/api/client';
 import type { ClassRoom, ClassRoster, Grade, Student } from './types';
 
 /**
@@ -13,6 +13,10 @@ export type DirectoryStudent = { id: string; reference: string; display_name: st
 
 const CACHE_MS = 60_000;
 let cache: { at: number; promise: Promise<DirectoryStudent[]> } | null = null;
+// 학생 목록은 계정마다 볼 수 있는 범위가 다르다. 계정이 바뀌면 다시 받는다.
+onSessionReset(() => {
+  cache = null;
+});
 
 export function fetchStudentDirectory(): Promise<DirectoryStudent[]> {
   if (!isApiConfigured) return Promise.resolve([]);
