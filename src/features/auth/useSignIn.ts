@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 
-import { ApiError, markSignedIn } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/client';
 import {
   activationOptions,
   activationVerify,
@@ -30,7 +30,7 @@ export type SignInStep =
   'checking' | 'credentials' | 'issued' | 'passkey' | 'transfer' | 'register' | 'app-device';
 
 export function useSignIn() {
-  const { setLoginId } = useAuth();
+  const { setLoginId, signedIn } = useAuth();
   const [step, setStep] = useState<SignInStep>('checking');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function useSignIn() {
     setLoginId(s.login_id);
     switch (s.next) {
       case 'READY':
-        markSignedIn();
+        signedIn();
         router.replace('/home');
         return;
       case 'PASSKEY':

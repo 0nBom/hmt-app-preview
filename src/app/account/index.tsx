@@ -7,17 +7,21 @@ import { BackHeader } from '@/components/BackHeader';
 import { ChevronRightIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius, space } from '@/constants/theme';
-import { logout } from '@/features/auth/api';
+import { getDuties } from '@/constants/duties';
+import { homeroomOf, logout } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { deletePushToken } from '@/features/notifications/api';
 import { isApiConfigured } from '@/lib/api/client';
 
 /** 내 계정: 아이디 · 비밀번호 바꾸기 · 위기 알림 연락처 · 로그아웃 */
 export default function AccountScreen() {
-  const { loginId, setLoginId } = useAuth();
+  const { loginId, setLoginId, me } = useAuth();
   const [leaving, setLeaving] = useState(false);
   // 새로고침 뒤 아이디는 AuthProvider 가 서버 세션에서 다시 채운다
   const shownId = loginId ?? (isApiConfigured ? '' : '시연 계정');
+  // 서버가 내려 준 유효한 직무(겸직이면 모두)와 담임 반
+  const homeroom = homeroomOf(me);
+  const duties = me ? getDuties(me.duty_codes).map((d) => d.name) : [];
 
   const signOut = async () => {
     if (leaving) return;
@@ -42,6 +46,21 @@ export default function AccountScreen() {
             <Text style={styles.caption}>아이디</Text>
             <Text style={styles.value}>{shownId || ' '}</Text>
           </View>
+
+          {me && (
+            <View style={styles.card}>
+              <Text style={styles.caption}>직무</Text>
+              <Text style={styles.value}>{duties.length ? duties.join(', ') : '승인된 직무가 없어요'}</Text>
+              {homeroom && (
+                <>
+                  <Text style={[styles.caption, styles.gap]}>담임 반</Text>
+                  <Text style={styles.value}>
+                    {homeroom.grade}학년 {homeroom.classNo}반
+                  </Text>
+                </>
+              )}
+            </View>
+          )}
 
           <Pressable
             accessibilityRole="button"
@@ -91,6 +110,7 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: 15, fontWeight: '600' },
   caption: { fontSize: 12, color: colors.ink3 },
   value: { fontSize: 15, fontWeight: '600', marginTop: 2 },
+  gap: { marginTop: 10 },
   pressed: { opacity: 0.6 },
   logout: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16, marginTop: 8 },
   logoutText: { fontSize: 14, fontWeight: '600', color: colors.danger },

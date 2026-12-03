@@ -29,7 +29,9 @@ import {
 } from '@/features/notifications/push';
 import { fetchMyObservations } from '@/features/observation/api';
 import { openRecord } from '@/features/record/openRecord';
+import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import { getDuties } from '@/constants/duties';
 import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { toStudentParams } from '@/features/students/student';
 import { isApiConfigured } from '@/lib/api/client';
@@ -39,9 +41,18 @@ const GUTTER = 20;
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
-  const { loginId } = useAuth();
+  const { loginId, me } = useAuth();
   // 서버 모드에서 아이디를 다시 읽는 동안은 시연용 자리 표시 이름을 보이지 않는다
   const staffName = loginId ?? (isApiConfigured ? '' : STAFF_NAME);
+  // 겸직이면 직무를 모두 보여 준다. 서버가 내려 준 유효한 직무만 쓴다
+  const dutyNames = me ? getDuties(me.duty_codes).map((d) => d.name).join(', ') : '';
+  // 담임 반 바로가기는 서버의 유효한 HOMEROOM 배정(학년·반)이 있을 때만. 시연 모드는 시연용 반을 쓴다
+  const homeroom = homeroomOf(me);
+  const myClasses: readonly string[] = isApiConfigured
+    ? homeroom
+      ? [`${homeroom.grade}학년 ${homeroom.classNo}반`]
+      : []
+    : MY_CLASSES;
 
   // 내 기록에서 최근 학생을 고른다. 기록하고 홈으로 돌아올 때마다 새로 불러온다.
   const mine = useAsync('my-observations', () => fetchMyObservations(), () => '');
@@ -64,6 +75,7 @@ export default function HomeScreen() {
         <AppHeader />
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text style={styles.greeting}>{staffName ? `${staffName} 선생님` : ' '}</Text>
+          {dutyNames ? <Text style={styles.duties}>{dutyNames}</Text> : null}
           <Text style={styles.title} accessibilityRole="header">
             오늘 마음에 걸린 학생이 있나요?
           </Text>
@@ -115,11 +127,10 @@ export default function HomeScreen() {
             <Text style={styles.crisisHint}>자해·학대 등</Text>
           </Pressable>
 
-          {/* 담당 반·지원 상태 API 가 아직 없어 시연 데이터는 서버 모드에서 보이지 않는다 */}
-          {!isApiConfigured && (
-            <Section title="내 수업 반">
+          {myClasses.length > 0 && (
+            <Section title={isApiConfigured ? '내 반' : '내 수업 반'}>
               <View style={styles.chips}>
-                {MY_CLASSES.map((c) => (
+                {myClasses.map((c) => (
                   <Pressable
                     key={c}
                     accessibilityRole="button"
@@ -328,6 +339,7 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: GUTTER, paddingTop: 18, paddingBottom: 32 },
 
   greeting: { fontSize: 14, color: colors.ink2 },
+  duties: { fontSize: 12.5, color: colors.ink3, marginTop: 2 },
   title: { fontSize: 21, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, marginTop: 4 },
 
   inbox: {
