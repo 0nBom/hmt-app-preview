@@ -65,7 +65,7 @@ export default function MyRecordsScreen() {
   const records = firstPage ? dedupe([firstPage, ...more.pages]) : [];
   const lastPage = more.pages.at(-1) ?? firstPage;
 
-  // 서버에 단건 조회(GET /api/observations/{id})가 없어 앱 밖에서 저장한 기록이면 목록에서 찾는다
+  // 상세를 못 받으면(열람 권한 밖 등) 이미 받은 목록에서 찾는다
   const savedData =
     savedRecord.state === 'ready'
       ? savedRecord.data
@@ -256,6 +256,28 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
 }
 
 function RecordRow({ record }: { record: ObservationRecord }) {
+  if (record.unavailable) return <UnavailableRow record={record} />;
+  return <AvailableRow record={record} />;
+}
+
+/** 내가 저장했지만 지금 권한으로는 열 수 없는 기록. 서버가 내용을 주지 않아 저장 시각만 보인다. */
+function UnavailableRow({ record }: { record: ObservationRecord }) {
+  const line = `${recordDate(record.created_at)} 저장`;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`지금은 열 수 없는 기록. ${line}`}
+      style={styles.row}
+    >
+      <View style={styles.flex}>
+        <Text style={[styles.rowTitle, styles.rowMuted]}>지금은 열 수 없는 기록</Text>
+        <Text style={styles.rowSub}>{line}. 이 학생의 기록 열람 권한이 없거나 학년도가 바뀌었어요.</Text>
+      </View>
+    </View>
+  );
+}
+
+function AvailableRow({ record }: { record: ObservationRecord }) {
   const badge = supportBadge(record.support_status);
   const left = useEditCountdown(record);
   const title = [record.student?.display_name ?? '학생', record.student?.reference].filter(Boolean).join(' · ');
@@ -380,6 +402,7 @@ const styles = StyleSheet.create({
   },
   rowTitle: { fontSize: 15, fontWeight: '700' },
   rowSub: { fontSize: 12, color: colors.ink2, marginTop: 4 },
+  rowMuted: { color: colors.ink3 },
   rowEditable: { borderColor: colors.primary },
   rowPressed: { backgroundColor: colors.bg },
   rowEdit: { fontSize: 12, fontWeight: '700', color: colors.primaryInk, marginTop: 6, fontVariant: ['tabular-nums'] },

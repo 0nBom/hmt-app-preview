@@ -1,13 +1,17 @@
 /**
- * 관찰 기록 API. 기준: 학맞통 클라우드.openapi.json
- * - GET  /api/observation-form     학교급에 맞는 코드표
- * - POST /api/observations         기록 저장 (Idempotency-Key 헤더, 학생은 학년·반·번호·이름으로 지정)
- * - GET  /api/observations         내 기록 목록 (before 커서, limit ≤ 100)
+ * 관찰 기록 API. 기준: hmt-backend hmt/api/routers/observations.py
+ * - GET  /api/observation-form          학교급에 맞는 코드표
+ * - POST /api/observations              기록 저장 (Idempotency-Key 헤더, 학생은 학년·반·번호·이름으로 지정)
+ * - GET  /api/observations/{id}         기록 상세. 열람 권한(상담 직무·담임·개별 배정) 밖이거나
+ *                                       현재 학년도 기록이 아니면 404. 작성자라는 사실만으로는 볼 수 없다.
  *
- * 서버에는 기록 단건 조회·고치기 API 가 없다. 고치기는 시연 모드에서만 된다.
+ * 서버에는 '내가 쓴 기록 목록'이 없다(GET /api/observations 는 405). 그래서 이 기기에서 저장한 기록의
+ * ID만 계정별로 남겨 두고(myRecords.ts) 내 기록 화면은 그 ID를 서버에서 하나씩 다시 받는다.
+ * 고치기 API 도 없어 고치기는 시연 모드에서만 된다.
  */
+import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPost, isApiConfigured } from '@/lib/api/client';
+import { ApiError, apiGet, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
@@ -23,6 +27,7 @@ import {
   type Place,
 } from './catalog';
 import { demoCreate, demoEdit, demoGet, demoList } from './demoStore';
+import { listMyRecordIds, rememberMyRecord } from './myRecords';
 
 /** 기록 대상 학생. 서버는 학생 id 가 아니라 현재 학적(학년·반·번호)과 이름으로 찾는다. */
 export type ObservationStudent = { grade: number; class_no: number; student_no: number; name: string };
@@ -65,6 +70,8 @@ export type ObservationRecord = {
   place: Place | null;
   memo: string | null;
   support_status: SupportStatus;
+  /** 내가 저장했지만 지금 권한으로는 열 수 없는 기록(서버 404). 내용 없이 저장 시각만 있다. */
+  unavailable?: boolean;
 };
 
 export type ObservationPage = {
@@ -87,6 +94,7 @@ type ObservationForm = {
 const AREA_CODES = new Set<string>(AREAS.map((a) => a.code));
 /** 저장 응답의 코드에 이름을 붙이려고 마지막으로 받은 코드표를 기억한다. */
 let lastCatalog: ObservationCatalog = DEMO_CATALOG;
+let catalogLoaded = false;
 
 function toCatalog(form: ObservationForm): ObservationCatalog {
   const codes: ObservationCode[] = [];
@@ -116,7 +124,13 @@ function toCatalog(form: ObservationForm): ObservationCatalog {
 export async function fetchObservationCatalog(): Promise<ObservationCatalog> {
   if (!isApiConfigured) return DEMO_CATALOG;
   lastCatalog = toCatalog(await apiGet<ObservationForm>('/api/observation-form'));
+  catalogLoaded = true;
   return lastCatalog;
+}
+
+/** 코드에 이름을 붙이기 전에 코드표를 한 번은 받아 둔다. 실패하면 코드 그대로 보인다. */
+async function ensureCatalog() {
+  if (!catalogLoaded) await fetchObservationCatalog().catch(() => undefined);
 }
 
 // ---- 저장 ----
@@ -131,8 +145,16 @@ type CreatedRaw = {
   created_at: string;
 };
 
-/** 방금 저장한 기록. 단건 조회 API 가 없어 저장 완료 화면은 여기서 꺼내 쓴다. */
+/**
+ * 이번 로그인에서 방금 저장한 기록. 저장 완료 화면에 바로 보여 주려고 잠깐 들고 있다
+ * (작성자에게 열람 권한이 없을 수 있어 서버 상세로는 못 받을 수 있다). 계정이 바뀌면 비운다.
+ */
 const created = new Map<string, ObservationRecord>();
+onSessionReset(() => {
+  created.clear();
+  catalogLoaded = false;
+  lastCatalog = DEMO_CATALOG;
+});
 
 function selections(codes: string[]): Selection[] {
   const byCode = new Map(lastCatalog.codes.map((c) => [c.code, c]));
@@ -176,6 +198,10 @@ export async function createObservation(
     support_status: null,
   };
   created.set(record.id, record);
+  // 내 기록 화면에서 다시 찾을 수 있게 ID만 남긴다. 실패해도 저장은 끝났다
+  await currentUserId()
+    .then((uid) => rememberMyRecord(uid, { id: record.id, at: record.created_at }))
+    .catch(() => undefined);
   return record;
 }
 
@@ -185,58 +211,102 @@ export async function editObservation(id: string, input: ObservationEdit): Promi
   throw new ApiError('EDIT_NOT_SUPPORTED', 0);
 }
 
-/** 서버에 단건 조회가 없어 이 앱에서 방금 저장한 기록만 돌려준다. 없으면 NOT_FOUND. */
+type RecordRaw = CreatedRaw & { student_id: string; academic_year: number };
+
+function fromServer(r: RecordRaw, student: { id: string; reference: string; display_name: string } | null): ObservationRecord {
+  const obs = selections(r.item_codes);
+  return {
+    id: r.id,
+    student_id: r.student_id,
+    student,
+    category: obs[0]?.category ?? null,
+    content: null,
+    created_at: r.created_at,
+    version: 0,
+    editable_until: r.created_at,
+    can_edit: false,
+    format: 'coded',
+    observations: obs,
+    strengths: selections(r.strength_codes),
+    intensity: (r.intensity as Intensity | null) ?? null,
+    place: (r.place as Place | null) ?? null,
+    memo: r.memo || null,
+    support_status: null,
+  };
+}
+
+async function studentsById() {
+  const directory = await fetchStudentDirectory().catch(() => []);
+  return new Map(directory.map((s) => [s.id, s]));
+}
+
+/**
+ * 기록 상세. 방금 저장한 기록(저장 완료 화면)이 아니면 서버에서 받아 열람 권한을 그때 확인한다.
+ * 권한 밖·없는 기록은 NOT_FOUND.
+ */
 export async function fetchObservation(id: string): Promise<ObservationRecord> {
   if (!isApiConfigured) return demoGet(id);
-  const r = created.get(id);
-  if (!r) throw new ApiError('NOT_FOUND', 404);
-  return r;
+  const just = created.get(id);
+  if (just) return just;
+  await ensureCatalog();
+  const [r, byId] = await Promise.all([
+    apiGet<RecordRaw>(`/api/observations/${encodeURIComponent(id)}`),
+    studentsById(),
+  ]);
+  return fromServer(r, byId.get(r.student_id) ?? null);
 }
 
 // ---- 목록 ----
 
-type ListRaw = {
-  observations: { id: string; student_id: string; category: Category; content: string; created_at: string }[];
-  next_cursor: string | null;
-};
+/** 한 번에 서버에서 다시 받는 기록 수. 기록마다 요청이 하나씩 나간다. */
+const PAGE_SIZE = 10;
 
-const PAGE_SIZE = 30;
+function unavailableRecord(id: string, at: string): ObservationRecord {
+  return {
+    id,
+    student_id: '',
+    student: null,
+    category: null,
+    content: null,
+    created_at: at,
+    version: 0,
+    editable_until: at,
+    can_edit: false,
+    format: 'legacy',
+    observations: [],
+    strengths: [],
+    intensity: null,
+    place: null,
+    memo: null,
+    support_status: null,
+    unavailable: true,
+  };
+}
 
-/** GET /api/observations — 내 기록. `before` 는 앞 페이지의 next_cursor. 학생 이름은 학생 목록에서 붙인다. */
+/**
+ * 내 기록(최근 30일, 최신순). 이 기기에서 저장한 기록 ID를 서버에서 하나씩 다시 받는다.
+ * `before` 는 앞 페이지의 next_cursor. 지금 권한으로 열 수 없는 기록은 unavailable 로 돌려준다.
+ */
 export async function fetchMyObservations(before?: string): Promise<ObservationPage> {
   if (!isApiConfigured) return demoList();
-  const q = new URLSearchParams({ limit: String(PAGE_SIZE) });
-  if (before) q.set('before', before);
-  const [page, directory] = await Promise.all([
-    apiGet<ListRaw>(`/api/observations?${q}`),
-    fetchStudentDirectory().catch(() => []),
-  ]);
-  const byId = new Map(directory.map((s) => [s.id, s]));
-  return {
-    observations: page.observations.map((r) => {
-      const s = byId.get(r.student_id);
-      return {
-        id: r.id,
-        student_id: r.student_id,
-        student: s ? { id: s.id, reference: s.reference, display_name: s.display_name } : null,
-        category: r.category,
-        content: r.content,
-        created_at: r.created_at,
-        version: 0,
-        editable_until: r.created_at,
-        can_edit: false,
-        format: 'legacy',
-        observations: [],
-        strengths: [],
-        intensity: null,
-        place: null,
-        memo: null,
-        support_status: null,
-      };
+  const entries = await listMyRecordIds(await currentUserId());
+  const start = Math.max(0, Number(before) || 0);
+  const slice = entries.slice(start, start + PAGE_SIZE);
+  await ensureCatalog();
+  const byId = await studentsById();
+  const observations = await Promise.all(
+    slice.map(async (e) => {
+      try {
+        const r = await apiGet<RecordRaw>(`/api/observations/${encodeURIComponent(e.id)}`);
+        return fromServer(r, byId.get(r.student_id) ?? null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return unavailableRecord(e.id, e.at);
+        throw err;
+      }
     }),
-    next_cursor: page.next_cursor,
-    has_more: page.next_cursor != null,
-  };
+  );
+  const next = start + PAGE_SIZE < entries.length ? String(start + PAGE_SIZE) : null;
+  return { observations, next_cursor: next, has_more: next != null };
 }
 
 /** request_id 용 UUID v4. 중복 요청 구분용이라 보안 난수가 아니어도 된다. */

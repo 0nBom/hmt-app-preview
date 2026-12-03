@@ -20,7 +20,7 @@
  *   → 패스키 서명 → POST /api/security/actions/verify → { state: SIGNED_OUT } (모든 세션 종료, 다시 로그인)
  */
 import type { DutyCode } from '@/constants/duties';
-import { apiGet, apiPost, ApiError, markSignedOut } from '@/lib/api/client';
+import { apiGet, apiPost, ApiError, markSignedOut, onSessionReset } from '@/lib/api/client';
 
 export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
 export type SessionNext = 'PASSKEY' | 'REGISTER_DEVICE' | 'REGISTER_APP_DEVICE' | 'READY';
@@ -108,6 +108,24 @@ export type AppDeviceChallenge = {
   binding_hash: string;
   expires_in: number;
 };
+
+// ---- 지금 로그인한 계정 ID (기기에 계정별 값을 나눠 둘 때 쓴다) ----
+
+let userIdCache: Promise<string> | null = null;
+onSessionReset(() => {
+  userIdCache = null;
+});
+
+export function currentUserId(): Promise<string> {
+  if (!userIdCache) {
+    const p = fetchMe().then((m) => m.id);
+    userIdCache = p;
+    p.catch(() => {
+      if (userIdCache === p) userIdCache = null;
+    });
+  }
+  return userIdCache;
+}
 
 // ---- 로그인 ----
 
