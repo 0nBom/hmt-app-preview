@@ -60,7 +60,7 @@ export function StudentSearchResults({
       <View style={styles.empty}>
         <Text style={styles.emptyText}>찾는 학생이 없어요.</Text>
         {linkToClasses ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push('/find')} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/find', params: purpose === 'crisis' ? { purpose } : {} })} hitSlop={8}>
             <Text style={styles.emptyLink}>학년·반에서 찾기</Text>
           </Pressable>
         ) : (
