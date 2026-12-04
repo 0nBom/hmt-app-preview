@@ -31,8 +31,9 @@ import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
 import { MY_CLASSES } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
-import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
+import { fetchConvocationsFrom, splitConvocations } from '@/features/meetings/api';
 import { meetingTime } from '@/features/meetings/format';
+import { fetchReviewSignals } from '@/features/meetings/review';
 import {
   type NotificationKind,
   sendTestNotification,
@@ -225,10 +226,18 @@ function InboxCard() {
   );
 }
 
-/** 다가오는 회의 소집 바로가기. 참석할 회의가 없으면 보이지 않는다. */
+/**
+ * 다가오는 회의 소집 바로가기. 참석할 회의도, 처리할 소집 검토 요청(관리자)도 없으면 보이지 않는다.
+ */
 function MeetingCard() {
-  const list = useAsync('meeting-convocations:home', () => fetchMyConvocations(), () => '');
-  const { reload } = list;
+  const list = useAsync('meeting-convocations:home', () => fetchConvocationsFrom(), () => '');
+  const reviews = useAsync('meeting-review-signals:home', () => fetchReviewSignals(), () => '');
+  const reloadList = list.reload;
+  const reloadReviews = reviews.reload;
+  const reload = useCallback(() => {
+    reloadList();
+    reloadReviews();
+  }, [reloadList, reloadReviews]);
   useReloadOnNotification('meeting_convocation', reload);
   const firstFocus = useRef(true);
   useFocusEffect(
@@ -241,18 +250,18 @@ function MeetingCard() {
     }, [reload]),
   );
 
-  if (list.state !== 'ready') return null;
-  const upcoming = list.data.convocations
-    .filter((c) => isUpcoming(c))
-    .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
-  if (upcoming.length === 0) return null;
-  const label = `다가오는 회의 ${upcoming.length}건`;
-  const next = meetingTime(upcoming[0].scheduled_at);
+  const { upcoming } = splitConvocations(list.state === 'ready' ? list.data.convocations : []);
+  const toReview = (reviews.state === 'ready' ? (reviews.data ?? []) : []).filter((r) => r.state === 'OPEN').length;
+  if (upcoming.length === 0 && toReview === 0) return null;
+  const label = [toReview > 0 && `소집 검토 요청 ${toReview}건`, upcoming.length > 0 && `다가오는 회의 ${upcoming.length}건`]
+    .filter(Boolean)
+    .join(' · ');
+  const next = upcoming.length > 0 ? `다음 회의 ${meetingTime(upcoming[0].scheduled_at)}` : '일시·참석자를 정해 회의를 소집해주세요';
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}. 다음 회의 ${next}`}
+      accessibilityLabel={`${label}. ${next}`}
       onPress={() => router.push('/meeting')}
       style={({ pressed }) => [styles.inbox, styles.meeting, pressed && styles.pressedFade]}
     >
@@ -261,7 +270,7 @@ function MeetingCard() {
       </View>
       <View style={styles.flex}>
         <Text style={[styles.inboxLabel, styles.meetingLabel]}>{label}</Text>
-        <Text style={styles.meetingNext}>다음 회의 {next}</Text>
+        <Text style={styles.meetingNext}>{next}</Text>
       </View>
       <ChevronRightIcon color={colors.primary} />
     </Pressable>
