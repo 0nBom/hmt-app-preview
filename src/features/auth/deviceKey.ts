@@ -72,9 +72,19 @@ export async function verifyAppDevice(): Promise<void> {
  */
 export async function connectWithHandoff(code: string): Promise<void> {
   const module = requireModule();
-  const publicKey = (await module.getPublicKeyAsync()) ?? (await module.createKeyAsync());
   const platform = Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
+  const publicKey = (await module.getPublicKeyAsync()) ?? (await module.createKeyAsync());
   const { binding_hash } = await appHandoffOptions(code, platform, publicKey);
-  const signature = await module.signAsync(hexToBase64(binding_hash));
-  await appHandoffVerify(code, signature);
+  try {
+    await appHandoffVerify(code, await module.signAsync(hexToBase64(binding_hash)));
+  } catch (e) {
+    // options 를 통과했다면 이 계정에는 지금 등록된 기기가 없다. 그런데도 verify 가 409 면
+    // 이 키가 이미 다른 등록에 쓰인 것이다. 서버는 키 지문(key_fingerprint)을 해제된 등록까지 포함해
+    // 겹치지 않게 막으므로, 기기 초기화 뒤 같은 폰으로 다시 연결하거나 한 폰에서 다른 계정을 연결하면 생긴다.
+    // 새 키를 만들어 같은 QR로 한 번만 다시 묶는다. 이 폰에 연결돼 있던 다른 계정은 다시 연결해야 한다.
+    if (!(e instanceof ApiError && e.code === 'APP_DEVICE_ALREADY_REGISTERED')) throw e;
+    const fresh = await module.createKeyAsync();
+    const retry = await appHandoffOptions(code, platform, fresh);
+    await appHandoffVerify(code, await module.signAsync(hexToBase64(retry.binding_hash)));
+  }
 }
