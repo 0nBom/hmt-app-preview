@@ -27,7 +27,12 @@ export default function CrisisInboxScreen() {
     crisisErrorMessage(e, '받은 알림을 불러오지 못했어요.'),
   );
   // "더 보기"로 붙인 다음 페이지들. 첫 페이지를 다시 불러오면 비운다.
-  const [more, setMore] = useState<{ alerts: ReceivedAlert[]; cursor: string | null } | null>(null);
+  // pageOf: 항목 ID → 그 항목을 불러온 페이지 커서. 상세가 같은 페이지를 다시 받아 찾는다
+  const [more, setMore] = useState<{
+    alerts: ReceivedAlert[];
+    cursor: string | null;
+    pageOf: Record<string, string>;
+  } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
 
@@ -68,7 +73,12 @@ export default function CrisisInboxScreen() {
     setMoreError(null);
     try {
       const page = await fetchReceivedAlerts(cursor);
-      setMore((prev) => ({ alerts: [...(prev?.alerts ?? []), ...page.alerts], cursor: page.next_cursor }));
+      const pageOf = Object.fromEntries(page.alerts.map((a) => [a.id, cursor]));
+      setMore((prev) => ({
+        alerts: [...(prev?.alerts ?? []), ...page.alerts],
+        cursor: page.next_cursor,
+        pageOf: { ...prev?.pageOf, ...pageOf },
+      }));
     } catch (e) {
       // 직무·권한이 바뀌어 커서가 무효해졌으면 첫 페이지부터 다시 불러온다
       if (isInvalidCursor(e)) refresh();
@@ -100,7 +110,9 @@ export default function CrisisInboxScreen() {
             {alerts.length === 0 ? (
               <Text style={styles.empty}>받은 위기 알림이 없어요.</Text>
             ) : (
-              alerts.map((a) => <AlertRow key={a.id} alert={a} name={names[a.student_id]} />)
+              alerts.map((a) => (
+                <AlertRow key={a.id} alert={a} name={names[a.student_id]} page={more?.pageOf[a.id] ?? ''} />
+              ))
             )}
             {cursor &&
               (loadingMore ? (
@@ -129,7 +141,7 @@ export default function CrisisInboxScreen() {
   );
 }
 
-function AlertRow({ alert, name }: { alert: ReceivedAlert; name?: string }) {
+function AlertRow({ alert, name, page }: { alert: ReceivedAlert; name?: string; page: string }) {
   const done = !!alert.acknowledged_at;
   const label = CRISIS_LABELS[alert.crisis_code] ?? '위기 신호';
   const time = alertTime(alert.created_at);
@@ -138,7 +150,7 @@ function AlertRow({ alert, name }: { alert: ReceivedAlert; name?: string }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${label} ${alert.crisis_code}, ${name ?? '학생'}, ${time}${secondary ? ', 미확인으로 넘어온 알림' : ''}, ${done ? '확인함' : '확인 대기'}`}
-      onPress={() => router.push({ pathname: '/crisis/inbox/[alertId]', params: { alertId: alert.id } })}
+      onPress={() => router.push({ pathname: '/crisis/inbox/[alertId]', params: { alertId: alert.id, page } })}
       style={({ pressed }) => [styles.row, !done && styles.rowPending, pressed && styles.pressed]}
     >
       {!done && <View style={styles.dot} />}

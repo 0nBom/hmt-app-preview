@@ -42,10 +42,28 @@ export async function fetchUnreadCount(): Promise<number> {
 /** 무효한 커서(422). 직무·권한이 바뀌었으니 첫 페이지부터 다시 불러야 한다. */
 export const isInvalidCursor = (e: unknown) => e instanceof ApiError && e.code === 'INVALID_REQUEST';
 
-/** 받은 알림 한 건. 수신자용 단건 API가 없어 수신함을 넘기며 찾는다. */
-export async function fetchReceivedAlert(id: string): Promise<ReceivedAlert> {
+/** 처음부터 찾을 때 넘겨 볼 최대 페이지 수 (푸시·회의에서 열 때) */
+const SCAN_PAGES = 5;
+
+/**
+ * 받은 알림 한 건. 수신자용 단건 API가 없어 수신함 페이지를 다시 받아 찾는다.
+ * 매번 서버에서 다시 받으므로 지금 수신 권한이 없으면 찾지 못한다.
+ *
+ * page: 목록에서 그 항목이 들어 있던 페이지의 커서 (첫 페이지면 ''). 커서는 항목 기준이라 새 알림이 와도
+ * 같은 페이지를 다시 받을 수 있다. 그래서 '더 보기'로 깊이 들어간 항목도 연다.
+ * 커서가 무효(권한 변경)거나 그 페이지에 없으면 처음부터 SCAN_PAGES 페이지까지 찾는다.
+ */
+export async function fetchReceivedAlert(id: string, page?: string): Promise<ReceivedAlert> {
+  if (page !== undefined) {
+    try {
+      const found = (await fetchReceivedAlerts(page || undefined)).alerts.find((a) => a.id === id);
+      if (found) return found;
+    } catch (e) {
+      if (!isInvalidCursor(e)) throw e;
+    }
+  }
   let before: string | undefined;
-  for (let page = 0; page < 5; page++) {
+  for (let i = 0; i < SCAN_PAGES; i++) {
     const res = await fetchReceivedAlerts(before);
     const found = res.alerts.find((a) => a.id === id);
     if (found) return found;

@@ -16,18 +16,10 @@ export type CrisisCode = 'C01' | 'C02' | 'C03' | 'C04' | 'C05' | 'C06' | 'C07';
 export type CrisisCodeItem = { code: CrisisCode; label: string; description: string };
 
 /**
- * 기본 알림 대상 (디자인 5 표기). 실제 수신자는 학교 관리자의 라우팅 설정에 따라 서버가 정한다.
- * 백엔드 기본 템플릿: C01·C02 전문상담교사·교감 / C03~C05 교감·담당교사 / C06 학교폭력담당 / C07 담임·교감
+ * 실제 수신자는 학교 관리자가 정한 라우팅(GET /api/school-admin/crisis-routes, 관리자 전용)으로 서버가 정한다.
+ * 보내는 교사는 그 설정을 볼 수 없으므로 앱은 대상 직무를 짐작해 표시하지 않고 "학교가 지정한 담당자"라고만 쓴다.
  */
-export const DEFAULT_RECIPIENTS: Record<CrisisCode, string[]> = {
-  C01: ['전문상담교사', '교감'],
-  C02: ['전문상담교사', '교감'],
-  C03: ['교감', '아동학대 담당'],
-  C04: ['교감', '아동학대 담당'],
-  C05: ['교감', '아동학대 담당'],
-  C06: ['학교폭력 담당'],
-  C07: ['담임', '교감'],
-};
+export const RECIPIENTS_LABEL = '학교가 지정한 담당자';
 
 export const CRISIS_CODES: CrisisCodeItem[] = [
   { code: 'C01', label: '자해 흔적·암시', description: '상처, 자해 암시 글·그림' },
@@ -63,6 +55,10 @@ export type CrisisRecipient = {
   sms_due_at: string;
 };
 
+/**
+ * 보낸 뒤 화면 상태. 단건 상태 API 가 없어 서버가 알려준 건 만들기 응답(수신자 수·라우팅 경고)뿐이다.
+ * 담당자의 푸시 수신·확인 여부는 알 수 없으므로 '접수·확인 전'으로만 표현한다.
+ */
 export type CrisisAlertStatus = {
   id: string;
   state: 'CREATED';
@@ -70,12 +66,12 @@ export type CrisisAlertStatus = {
   /** 서버가 정한 수신자 수. 수신자별 상태(recipients)를 모를 때 쓴다. */
   recipient_count: number | null;
   routing_warning: 'NO_RECIPIENTS' | null;
-  initial_notification: { status: string };
+  /** 시연 모드에서만 채운다. 실서버에는 보낸 사람용 수신자별 상태 API 가 없다 */
   recipients: CrisisRecipient[];
   guidance: string[];
   emergency_contacts: { emergency: string[]; suicide_prevention: string };
-  counselor_phone: { status: string; number: string | null };
-  reminder: { kind: string; after_minutes: number; escalation: string };
+  /** 아무도 확인하지 않으면 이 시간 뒤 학교 관리자에게 차순위로 넘어간다 (서버 작업자, 문자는 학교가 설정했을 때만) */
+  escalate_after_minutes: number;
 };
 
 export type ReceivedCrisisAlert = {
@@ -187,18 +183,27 @@ function sentStatus(id: string, alert: CrisisAlertInput & { created_at: string; 
 
 const BASE_STATUS: Omit<CrisisAlertStatus, 'id' | 'created_at' | 'recipient_count' | 'routing_warning' | 'recipients'> = {
   state: 'CREATED',
-  initial_notification: { status: 'not_integrated' },
   guidance: [
     '학생을 혼자 두지 마세요. 담당자가 올 때까지 곁에 있어 주세요.',
     '비난하거나 설득하지 말고 이야기를 들어주세요.',
-    '전문상담교사에게 직접 전화로도 알려주세요.',
+    '급하면 담당 선생님께 직접 전화로도 알려주세요.',
   ],
   emergency_contacts: { emergency: ['119', '112'], suicide_prevention: '109' },
-  counselor_phone: { status: 'not_integrated', number: null },
-  reminder: { kind: 'unacknowledged_sms', after_minutes: 10, escalation: 'not_implemented' },
+  escalate_after_minutes: 10,
 };
 
 // ---- 시연 모드 ----
+
+/** 시연용 수신 직무. 백엔드 기본 템플릿과 같다 (학교가 바꿀 수 있다) */
+const DEMO_ROUTES: Record<CrisisCode, string[]> = {
+  C01: ['전문상담교사', '교감'],
+  C02: ['전문상담교사', '교감'],
+  C03: ['교감', '담당교사'],
+  C04: ['교감', '담당교사'],
+  C05: ['교감', '담당교사'],
+  C06: ['학교폭력담당'],
+  C07: ['담임교사', '교감'],
+};
 
 let demoSeq = 0;
 
@@ -207,7 +212,7 @@ function demoCreate(input: CrisisAlertInput): CrisisAlertCreated {
   return {
     id,
     state: 'CREATED',
-    recipient_count: DEFAULT_RECIPIENTS[input.crisis_code].length,
+    recipient_count: DEMO_ROUTES[input.crisis_code].length,
     routing_warning: null,
   };
 }
@@ -219,9 +224,9 @@ function demoStatus(id: string): CrisisAlertStatus {
     ...BASE_STATUS,
     id,
     created_at: alert.created_at,
-    recipient_count: DEFAULT_RECIPIENTS[alert.crisis_code].length,
+    recipient_count: DEMO_ROUTES[alert.crisis_code].length,
     routing_warning: null,
-    recipients: DEFAULT_RECIPIENTS[alert.crisis_code].map((label) => ({
+    recipients: DEMO_ROUTES[alert.crisis_code].map((label) => ({
       duties: [{ code: label, label }],
       duty_status: 'current',
       acknowledgement: 'PENDING',
