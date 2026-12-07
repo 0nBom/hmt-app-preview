@@ -9,7 +9,7 @@
  * 위기 항목 목록·알림 단건 상태 API 는 없다. 항목(C01~C07)은 서버 enum 과 같은 고정 목록을 쓰고,
  * 보낸 뒤 화면은 만들기 응답(수신자 수·라우팅 경고)으로 그린다.
  */
-import { ApiError, apiDelete, apiGet, apiPost, apiPut, isApiConfigured } from '@/lib/api/client';
+import { ApiError, apiDelete, apiGet, apiPost, apiPut, isApiConfigured, onSessionReset } from '@/lib/api/client';
 
 export type CrisisCode = 'C01' | 'C02' | 'C03' | 'C04' | 'C05' | 'C06' | 'C07';
 
@@ -101,6 +101,7 @@ export function fetchCrisisCodes(): Promise<{ codes: CrisisCodeItem[] }> {
 
 /** 보낸 알림. 단건 조회 API 가 없어 이 앱에서 보낸 알림의 응답을 기억해 둔다. */
 const sent = new Map<string, CrisisAlertInput & { created_at: string; created: CrisisAlertCreated }>();
+onSessionReset(() => sent.clear());
 
 export async function createCrisisAlert(input: CrisisAlertInput): Promise<CrisisAlertCreated> {
   const created = isApiConfigured

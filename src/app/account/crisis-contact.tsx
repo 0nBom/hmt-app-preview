@@ -15,6 +15,7 @@ import {
   fetchCrisisContact,
   saveCrisisContact,
 } from '@/features/crisis/api';
+import { useAuth } from '@/features/auth/AuthContext';
 import { formatPhone, isValidPhone } from '@/features/onboarding/phone';
 import { useAsync } from '@/lib/useAsync';
 
@@ -36,6 +37,9 @@ export default function CrisisContactScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const extRef = useRef<TextInputRef>(null);
+  // 승인된 직무가 하나도 없으면 서버가 저장을 거절한다. 미리 알려 준다(실제 판단은 서버)
+  const { me } = useAuth();
+  const noDuty = me != null && me.duty_codes.length === 0;
 
   const registered = status.state === 'ready' && status.data.registered;
   const phoneError = tried && !isValidPhone(phone) ? '휴대폰 번호를 정확히 입력해주세요.' : undefined;
@@ -89,6 +93,9 @@ export default function CrisisContactScreen() {
             위기 알림을 10분 안에 확인하지 않으면 이 번호로 문자를 보내요. 위기 알림 직무가 승인된 담당자만 등록할 수
             있어요.
           </Text>
+          {noDuty && (
+            <Text style={styles.desc}>아직 승인된 직무가 없어요. 학교 관리자가 직무를 승인하면 등록할 수 있어요.</Text>
+          )}
 
           <View style={styles.card}>
             {status.state === 'loading' ? (

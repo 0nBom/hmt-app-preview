@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 
-import { ApiError, isApiConfigured, markSignedIn } from '@/lib/api/client';
+import { ApiError, isApiConfigured } from '@/lib/api/client';
 import {
   activationOptions,
   activationVerify,
@@ -31,6 +31,8 @@ import { createPasskey, getPasskeyAssertion } from './passkey';
  * app-device:  이 기기를 처음 등록 (기기 키를 만들어 공개키 등록 + 서명). 패스키 뒤 자동으로 진행
  * device-verify: 등록해 둔 기기 키로 서명해 세션을 켠다. 패스키 뒤 자동으로 진행
  *              (교육청·학교 관리자 계정은 기기 단계 없이 바로 READY)
+ * scan:        웹 로그인 화면의 기기 등록 QR을 읽어 이 기기에 패스키를 만든다 (KAN-89).
+ *              끝나면 아이디·비밀번호 → 패스키 → 기기 키 등록이 이어져 한 번에 들어간다.
  */
 export type SignInStep =
   | 'checking'
@@ -40,10 +42,11 @@ export type SignInStep =
   | 'transfer'
   | 'register'
   | 'app-device'
-  | 'device-verify';
+  | 'device-verify'
+  | 'scan';
 
 export function useSignIn() {
-  const { setLoginId } = useAuth();
+  const { setLoginId, signedIn } = useAuth();
   const [step, setStep] = useState<SignInStep>('checking');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function useSignIn() {
     setLoginId(s.login_id);
     switch (s.next) {
       case 'READY':
-        markSignedIn();
+        signedIn();
         router.replace('/home');
         return;
       case 'PASSKEY':
@@ -170,6 +173,20 @@ export function useSignIn() {
 
 
   /**
+   * 웹에서 받은 기기 등록 QR 코드로 이 기기에 패스키를 만든다.
+   * bootstrap(client.ts) → activation/options → 패스키 생성 → activation/verify.
+   * 서버는 활성화 뒤 비밀번호+패스키 로그인을 다시 요구하고, 그 로그인에서 기기 키가 등록된다.
+   */
+  const activateWithQr = (registrationCode: string) =>
+    run(async () => {
+      setNotice(null);
+      const { ceremony_id, publicKey } = await activationOptions(registrationCode);
+      await activationVerify(ceremony_id, await createPasskey(publicKey));
+      setStep('credentials');
+      setNotice('패스키를 만들었어요. 아이디와 비밀번호로 로그인하면 이 기기가 등록돼요.');
+    });
+
+  /**
    * 관리자가 발급한 계정의 첫 활성화. 끝나면 서버가 비밀번호+패스키로 다시 로그인하라고 한다
    * (activation/verify → next=PASSWORD_AND_PASSKEY_LOGIN). 아이디는 로그인 화면에 채워 둔다.
    */
@@ -202,6 +219,7 @@ export function useSignIn() {
     activateIssued,
     verifyPasskey,
     registerPasskey,
+    activateWithQr,
     retryDevice,
     goTo,
   };

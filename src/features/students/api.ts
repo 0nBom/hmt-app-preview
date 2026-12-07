@@ -1,4 +1,4 @@
-import { API_URL, apiGet, isApiConfigured, isDevSession } from '@/lib/api/client';
+import { API_URL, apiGet, isApiConfigured, isDevSession, onSessionReset } from '@/lib/api/client';
 import type { ClassRoom, ClassRoster, Grade, Student } from './types';
 
 /**
@@ -22,8 +22,19 @@ export type DirectoryStudent = {
   number?: number;
 };
 
+/**
+ * 학생 사진을 줄 수 있는지. 클라우드 서버에는 사진이 없고(교외 전송 금지), 교내 로컬 서버의 사진을
+ * 학적과 잇는 연결이 아직 없다. 연결되기 전까지는 사진으로 찾으라는 안내를 하지 않는다 (KAN-58).
+ * 개발용 로컬 서버(isDevSession)만 사진을 준다.
+ */
+export const STUDENT_PHOTOS_AVAILABLE = isDevSession;
+
 const CACHE_MS = 60_000;
 let cache: { at: number; promise: Promise<DirectoryStudent[]> } | null = null;
+// 학생 목록은 계정마다 볼 수 있는 범위가 다르다. 계정이 바뀌면 다시 받는다.
+onSessionReset(() => {
+  cache = null;
+});
 
 export function fetchStudentDirectory(): Promise<DirectoryStudent[]> {
   if (!isApiConfigured) return Promise.resolve([]);

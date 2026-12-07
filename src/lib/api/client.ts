@@ -164,8 +164,23 @@ function isSignInPath(path: string) {
   return path.startsWith('/api/auth/') || path.startsWith('/api/devices/');
 }
 
-/** 로그인을 마쳤을 때(next = READY) 부른다. */
+// 계정이 바뀌면 이전 계정의 학생·기록·알림이 메모리에 남으면 안 된다.
+// 학생 목록처럼 메모리에 들고 있는 모듈은 여기에 비우는 함수를 등록한다.
+const sessionResetters = new Set<() => void>();
+
+/** 로그인·로그아웃·세션 종료 때 불릴 정리 함수를 등록한다. 등록을 푸는 함수를 돌려준다. */
+export function onSessionReset(reset: () => void): () => void {
+  sessionResetters.add(reset);
+  return () => sessionResetters.delete(reset);
+}
+
+function resetSessionState() {
+  for (const reset of sessionResetters) reset();
+}
+
+/** 로그인을 마쳤을 때(next = READY) 부른다. 새로 로그인한 경우 이전 계정의 상태를 비운다. */
 export function markSignedIn() {
+  if (sessionPhase !== 'active') resetSessionState();
   sessionPhase = 'active';
 }
 
@@ -173,6 +188,7 @@ export function markSignedIn() {
 export function markSignedOut() {
   sessionPhase = 'ended';
   csrfToken = null;
+  resetSessionState();
 }
 
 export function isSessionActive() {
@@ -184,6 +200,7 @@ export function endSession() {
   if (sessionPhase === 'ended') return;
   sessionPhase = 'ended';
   csrfToken = null;
+  resetSessionState();
   sessionEndedHandler?.();
 }
 

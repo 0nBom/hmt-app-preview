@@ -56,6 +56,7 @@ export default function ClassPhotosScreen() {
   }, [roster.data, query]);
 
   const r = roster.data;
+  const hasPhotos = !!r?.students.some((s) => s.photoUrl);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -101,15 +102,18 @@ export default function ClassPhotosScreen() {
           </View>
         )}
 
-        <View style={styles.notice}>
-          <Image source={SHIELD} style={styles.noticeIcon} />
-          <Text style={styles.noticeText}>사진은 앱 안에서만 보여요 · 저장과 캡처가 막혀 있어요</Text>
-        </View>
+        {/* 사진이 실제로 있을 때만 사진 안내를 한다 (KAN-58) */}
+        {hasPhotos && (
+          <View style={styles.notice}>
+            <Image source={SHIELD} style={styles.noticeIcon} />
+            <Text style={styles.noticeText}>사진은 앱 안에서만 보여요. 저장과 캡처가 막혀 있어요</Text>
+          </View>
+        )}
 
         {roster.loading && !r ? (
           <ActivityIndicator style={styles.loading} color={colors.primary} />
         ) : roster.error ? (
-          <Text style={styles.error}>{studentErrorMessage(roster.error, '학생 사진을 불러오지 못했어요.')}</Text>
+          <Text style={styles.error}>{studentErrorMessage(roster.error, '학생 명단을 불러오지 못했어요.')}</Text>
         ) : (
           <FlatList
             data={students}
@@ -144,7 +148,8 @@ export default function ClassPhotosScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>
-            {purpose === 'crisis' ? '얼굴을 누르면 바로 위기 신호 알리기로 넘어가요' : '얼굴을 누르면 바로 기록 화면으로 넘어가요'}
+            {hasPhotos ? '얼굴을 누르면' : '학생을 누르면'} 바로{' '}
+            {purpose === 'crisis' ? '위기 신호 알리기로' : '기록 화면으로'} 넘어가요
           </Text>
         </View>
       </View>

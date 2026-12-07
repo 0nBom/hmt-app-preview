@@ -21,7 +21,8 @@
  *   POST /api/security/actions/options { action: PASSWORD_CHANGE, current_password, new_password }
  *   → 패스키 서명 → POST /api/security/actions/verify → { state: SIGNED_OUT } (모든 세션 종료, 다시 로그인)
  */
-import { apiGet, apiPost, ApiError, isDevSession, markSignedOut } from '@/lib/api/client';
+import type { DutyCode } from '@/constants/duties';
+import { apiGet, apiPost, ApiError, isDevSession, markSignedOut, onSessionReset } from '@/lib/api/client';
 
 export type SessionState = 'PRIMARY_VERIFIED' | 'ACTIVE' | 'REAUTH_REQUIRED';
 export type SessionNext =
@@ -29,12 +30,27 @@ export type SessionNext =
 
 export type Session = { state: SessionState; login_id: string; next: SessionNext };
 
+/**
+ * GET /api/me (hmt-backend docs/current-user.md)
+ * duty_codes: 지금 승인돼 있고 만료되지 않은 내 직무(코드순). 겸직이면 여러 개다.
+ * grade·class_no: 유효한 HOMEROOM 배정의 학년·반. 담임이 아니거나 값이 없으면 null.
+ * 권한 판단은 각 API 가 다시 한다. 앱은 화면 구성에만 쓴다.
+ */
 export type Me = {
   id: string;
   login_id: string;
   school_id: string;
-  roles: ('TEACHER' | 'SECURITY_ADMIN')[];
+  roles: string[];
+  duty_codes: DutyCode[];
+  grade: number | null;
+  class_no: number | null;
 };
+
+/** 담임 반. HOMEROOM 이 유효하고 학년·반이 모두 있을 때만 있다. */
+export function homeroomOf(me: Me | null): { grade: number; classNo: number } | null {
+  if (!me || !me.duty_codes.includes('HOMEROOM') || !me.grade || !me.class_no) return null;
+  return { grade: me.grade, classNo: me.class_no };
+}
 
 /** WebAuthn 옵션. 바이너리 값은 base64url 문자열로 온다. */
 export type AssertionOptions = {
@@ -104,6 +120,24 @@ export type AppDeviceChallenge = {
 
 export type AppDeviceProof = { challenge_id: string; challenge: string; signature: string };
 
+// ---- 지금 로그인한 계정 ID (기기에 계정별 값을 나눠 둘 때 쓴다) ----
+
+let userIdCache: Promise<string> | null = null;
+onSessionReset(() => {
+  userIdCache = null;
+});
+
+export function currentUserId(): Promise<string> {
+  if (!userIdCache) {
+    const p = fetchMe().then((m) => m.id);
+    userIdCache = p;
+    p.catch(() => {
+      if (userIdCache === p) userIdCache = null;
+    });
+  }
+  return userIdCache;
+}
+
 // ---- 로그인 ----
 
 /** POST /api/auth/login — 아이디는 서버가 소문자로 맞춘다. */
@@ -134,9 +168,16 @@ export function startDevSession(input: DevSessionInput): Promise<{ state: 'ACTIV
   return apiPost('/api/dev/session', input);
 }
 
-/** GET /api/me — ACTIVE 세션 + 등록된 앱 기기가 필요하다. */
-export function fetchMe(): Promise<Me> {
-  return apiGet<Me>('/api/me');
+/** GET /api/me — ACTIVE 세션 + 등록된 앱 기기가 필요하다. 예전 서버처럼 직무 필드가 없으면 빈 값으로 둔다. */
+export async function fetchMe(): Promise<Me> {
+  const me = await apiGet<Partial<Me> & Pick<Me, 'id' | 'login_id' | 'school_id'>>('/api/me');
+  return {
+    ...me,
+    roles: me.roles ?? [],
+    duty_codes: me.duty_codes ?? [],
+    grade: me.grade ?? null,
+    class_no: me.class_no ?? null,
+  };
 }
 
 export async function logout(): Promise<void> {
