@@ -4,7 +4,12 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { LinkButton } from '@/components/Button';
 import { Text } from '@/components/Text';
 import { colors, radius } from '@/constants/theme';
-import { fetchStudentObservations, type ObservationRecord } from '@/features/observation/api';
+import { fetchMyStaffAccess } from '@/features/auth/staffAccess';
+import {
+  fetchStudentObservations,
+  setObservationCritical,
+  type ObservationRecord,
+} from '@/features/observation/api';
 import { recordDate, recordLabels } from '@/features/observation/format';
 import { DEFAULT_INTENSITIES, DEFAULT_PLACES } from '@/features/observation/catalog';
 import { ApiError } from '@/lib/api/client';
@@ -105,6 +110,9 @@ export function StudentObservationsSection({ studentId }: { studentId: string })
   const first = useAsync(`student-observations:${studentId}`, () => fetchStudentObservations(studentId), (e) =>
     errorText(e, '관찰기록을 불러오지 못했어요.'),
   );
+  // 중대 기록 표시는 학교 관리자만 할 수 있다
+  const access = useAsync('staff-access', fetchMyStaffAccess, () => '');
+  const canMarkCritical = access.state === 'ready' && access.data?.school_role === 'SCHOOL_ADMIN';
   const [more, setMore] = useState<{ records: ObservationRecord[]; next: number | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
@@ -132,7 +140,7 @@ export function StudentObservationsSection({ studentId }: { studentId: string })
       ) : (
         <>
           {records.map((r) => (
-            <ObservationRow key={r.id} record={r} />
+            <ObservationRow key={r.id} record={r} canMarkCritical={canMarkCritical} />
           ))}
           {moreError && <Text style={styles.empty}>더 불러오지 못했어요.</Text>}
           {next != null && (
@@ -168,7 +176,7 @@ export function StudentObservationsSection({ studentId }: { studentId: string })
   );
 }
 
-function ObservationRow({ record: r }: { record: ObservationRecord }) {
+function ObservationRow({ record: r, canMarkCritical }: { record: ObservationRecord; canMarkCritical: boolean }) {
   const details = [
     r.strengths.length > 0 && r.observations.length > 0 && `강점 ${r.strengths.map((s) => s.label).join(', ')}`,
     optionLabel(DEFAULT_INTENSITIES, r.intensity) && `강도 ${optionLabel(DEFAULT_INTENSITIES, r.intensity)}`,
@@ -184,6 +192,48 @@ function ObservationRow({ record: r }: { record: ObservationRecord }) {
           {r.memo}
         </Text>
       )}
+      {canMarkCritical && <CriticalToggle id={r.id} />}
+    </View>
+  );
+}
+
+/**
+ * 중대 기록 표시. 서버가 지금 표시 여부를 알려주지 않아 처음에는 '표시하기'만 보여주고,
+ * 이번에 표시한 기록에만 '중대 기록'과 해제를 보여준다. 같은 값을 다시 보내도 결과는 같다.
+ */
+function CriticalToggle({ id }: { id: string }) {
+  const [critical, setCritical] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const change = async (next: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await setObservationCritical(id, next);
+      setCritical(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={styles.criticalRow}>
+      {critical && (
+        <View style={[styles.tag, styles.tagStrong, styles.tagSmall]}>
+          <Text style={[styles.tagText, styles.tagTextBlue, styles.tagTextSmall]}>중대 기록</Text>
+        </View>
+      )}
+      {busy ? (
+        <ActivityIndicator size="small" color={colors.primary} />
+      ) : (
+        <LinkButton
+          label={critical ? '중대 기록 표시 해제' : '중대 기록으로 표시'}
+          onPress={() => change(!critical)}
+        />
+      )}
+      {failed && <Text style={styles.criticalError}>바꾸지 못했어요</Text>}
     </View>
   );
 }
@@ -227,4 +277,6 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14.5, fontWeight: '600', color: colors.ink },
   memo: { fontSize: 13.5, lineHeight: 20, color: colors.ink2, marginTop: 2 },
   more: { marginTop: 12, alignItems: 'center' },
+  criticalRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  criticalError: { fontSize: 12, color: colors.ink3 },
 });

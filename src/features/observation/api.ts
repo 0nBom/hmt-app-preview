@@ -11,7 +11,7 @@
  */
 import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
+import { ApiError, apiGet, apiPatch, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
@@ -341,6 +341,16 @@ export async function fetchStudentObservations(studentId: string, offset = 0): P
     observations: page.rows.map((r) => fromServer(r, byId.get(r.student_id) ?? null)),
     next_offset: page.has_more ? offset + page.rows.length : null,
   };
+}
+
+/**
+ * PATCH /api/observations/{id}/critical { is_critical } — 중대 기록으로 표시하거나 해제한다.
+ * 학교 관리자만 할 수 있다(그 밖에는 403). 중대 기록은 일반 기록보다 오래 보관된다.
+ * 서버가 지금 표시 여부를 조회 응답에 주지 않아, 앱은 이번에 바꾼 결과만 알 수 있다.
+ */
+export async function setObservationCritical(id: string, critical: boolean): Promise<void> {
+  if (!isApiConfigured) return;
+  await apiPatch(`/api/observations/${encodeURIComponent(id)}/critical`, { is_critical: critical });
 }
 
 /** request_id 용 UUID v4. 중복 요청 구분용이라 보안 난수가 아니어도 된다. */
