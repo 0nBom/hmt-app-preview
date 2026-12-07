@@ -32,6 +32,7 @@ import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/receive
 import { MY_CLASSES } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
+import { fetchMeetingUnreadCount } from '@/features/meetings/notifications';
 import { meetingTime } from '@/features/meetings/format';
 import {
   type NotificationKind,
@@ -100,6 +101,7 @@ export default function HomeScreen() {
 
           <PushOffCard />
           <InboxCard />
+          <MeetingAlertsCard />
           <MeetingCard />
           {__DEV__ && <TestNotificationRow />}
 
@@ -284,6 +286,47 @@ function MeetingCard() {
   );
 }
 
+/** 확인하지 않은 회의 알림(소집, 변경, 취소, 소집 검토). 없으면 보이지 않는다 */
+function MeetingAlertsCard() {
+  const unread = useAsync('meeting-unread:home', () => fetchMeetingUnreadCount(), () => '');
+  const { reload } = unread;
+  useReloadOnNotification('meeting_convocation', reload);
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
+
+  if (unread.state !== 'ready') return null;
+  const { notices, reviews } = unread.data;
+  if (notices + reviews === 0) return null;
+  const label = `확인하지 않은 회의 알림 ${notices + reviews}건`;
+  const sub = reviews > 0 ? `회의 소집 검토 ${reviews}건 포함` : '회의 일정 안내를 확인해 주세요';
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${sub}`}
+      onPress={() => router.push('/meeting/notifications')}
+      style={({ pressed }) => [styles.inbox, styles.meetingAlert, pressed && styles.pressedFade]}
+    >
+      <View style={[styles.inboxIcon, styles.meetingAlertIcon]}>
+        <BellIcon size={18} color="#fff" />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.inboxLabel, styles.meetingAlertLabel]}>{label}</Text>
+        <Text style={styles.meetingAlertSub}>{sub}</Text>
+      </View>
+      <ChevronRightIcon color={colors.blue} />
+    </Pressable>
+  );
+}
+
 /**
  * 알림 권한이 꺼져 있으면 위기 알림을 놓칠 수 있어 설정으로 안내한다.
  * 한 번도 묻지 않은 상태(undetermined)는 탭 레이아웃의 등록 과정이 직접 묻는다.
@@ -447,6 +490,10 @@ const styles = StyleSheet.create({
   meetingIcon: { backgroundColor: colors.surface },
   meetingLabel: { flex: 0, fontWeight: '700', color: colors.primaryInk },
   meetingNext: { fontSize: 12.5, color: colors.primaryInk, marginTop: 2 },
+  meetingAlert: { marginTop: 10, backgroundColor: colors.blueSoft, borderColor: colors.blueSoft },
+  meetingAlertIcon: { backgroundColor: colors.blue },
+  meetingAlertLabel: { flex: 0, fontWeight: '700', color: colors.blueInk },
+  meetingAlertSub: { fontSize: 12.5, color: colors.blueInk, marginTop: 2 },
   pushOffLabel: { flex: 0 },
   pushOffDesc: { fontSize: 12.5, color: colors.crisis, marginTop: 2 },
   pushOffAction: { fontSize: 13, fontWeight: '700', color: colors.crisis },

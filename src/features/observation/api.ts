@@ -133,6 +133,12 @@ async function ensureCatalog() {
   if (!catalogLoaded) await fetchObservationCatalog().catch(() => undefined);
 }
 
+/** 관찰 항목 코드 → 이름 ("E01" → "위축·표정 어두움"). 코드표를 못 받으면 코드 그대로 */
+export async function observationCodeLabels(codes: string[]): Promise<Record<string, string>> {
+  await ensureCatalog();
+  return Object.fromEntries(selections(codes).map((s) => [s.code, s.label]));
+}
+
 // ---- 저장 ----
 
 type CreatedRaw = {

@@ -40,7 +40,11 @@ export default function MeetingListScreen() {
   return (
     <View style={styles.outer}>
       <SafeAreaView style={styles.frame} edges={['top', 'bottom']}>
-        <BackHeader title="회의 소집" subtitle={upcoming > 0 ? `다가오는 회의 ${upcoming}건` : undefined} />
+        <BackHeader
+          title="회의 소집"
+          subtitle={upcoming > 0 ? `다가오는 회의 ${upcoming}건` : undefined}
+          right={<LinkButton label="알림" onPress={() => router.push('/meeting/notifications')} />}
+        />
         {list.state === 'ready' ? (
           <ScrollView
             contentContainerStyle={styles.list}
