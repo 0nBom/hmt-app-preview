@@ -322,6 +322,31 @@ export function appDeviceAuthenticationVerify(
   return apiPost('/api/devices/app/authentication/verify', proof);
 }
 
+// ---- 웹 QR로 앱 연결 (hmt-backend docs/qr-app-login.md) ----
+//
+// 웹에 로그인한 교사가 "앱 연결"로 띄운 QR의 일회용 코드(43자, 최대 2분)를 앱이 기기 키 서명과 바꿔
+// 앱 세션을 받는다. 첫 연결이면 기기 등록도 함께 끝난다. 휴대폰에서는 아이디·비밀번호·패스키를 묻지 않는다.
+
+/**
+ * POST /api/auth/app-handoffs/options — 기기 공개키(P-256 SPKI DER 표준 Base64)를 이 연결에 묶는다.
+ * binding_hash 는 64자리 hex. 이미 다른 키가 등록된 계정이면 409 APP_DEVICE_ALREADY_REGISTERED.
+ */
+export function appHandoffOptions(
+  code: string,
+  platform: AppPlatform,
+  publicKey: string,
+): Promise<{ binding_hash: string; expires_at: string }> {
+  return apiPost('/api/auth/app-handoffs/options', { code, platform, public_key: publicKey });
+}
+
+/** POST /api/auth/app-handoffs/verify — 서명이 맞으면 QR이 소비되고 앱 세션 쿠키가 생긴다. */
+export function appHandoffVerify(
+  code: string,
+  signature: string,
+): Promise<{ state: 'ACTIVE'; next: 'READY' }> {
+  return apiPost('/api/auth/app-handoffs/verify', { code, signature });
+}
+
 // ---- 오류 문구 ----
 
 const MESSAGES: Record<string, string> = {
@@ -332,7 +357,9 @@ const MESSAGES: Record<string, string> = {
   FRESH_MFA_REQUIRED: '패스키 인증을 다시 해주세요. 인증 후 2분 안에 진행해야 해요.',
   DEVICE_REGISTRATION_REQUIRED: '아직 등록된 패스키가 없어요. 이 기기에 패스키를 먼저 등록해주세요.',
   APP_DEVICE_REQUIRED: '이 앱 기기를 먼저 등록해야 해요.',
-  APP_DEVICE_ALREADY_REGISTERED: '이미 등록된 앱 기기가 있어요. 학교 관리자에게 기기 초기화를 요청해주세요.',
+  APP_DEVICE_ALREADY_REGISTERED:
+    '이 계정에는 다른 휴대폰이 연결돼 있어요. 앱을 다시 설치했거나 휴대폰을 바꿨다면 학교 관리자에게 기기 초기화를 요청해주세요.',
+  INVALID_APP_HANDOFF: 'QR이 만료됐거나 이미 쓰였어요. 웹에서 QR을 다시 띄워주세요.',
   DEVICE_PROOF_REQUIRED: '등록된 앱 기기 확인이 필요해요.',
   INVALID_DEVICE_KEY: '기기 보안 키 형식이 맞지 않아요. 앱을 업데이트한 뒤 다시 시도해주세요.',
   INVALID_DEVICE_SIGNATURE: '기기 확인에 실패했어요. 다시 시도해주세요.',

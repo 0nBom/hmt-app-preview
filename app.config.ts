@@ -21,8 +21,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ios: {
       ...config.ios,
       ...(bundleIdentifier && { bundleIdentifier }),
+      // app.json 의 applinks(웹 QR 앱 연결)는 남기고 패스키 도메인을 더한다
       ...(domain && {
-        associatedDomains: [`webcredentials:${domain}${devMode ? '?mode=developer' : ''}`],
+        associatedDomains: [
+          ...(config.ios?.associatedDomains ?? []),
+          `webcredentials:${domain}${devMode ? '?mode=developer' : ''}`,
+        ],
       }),
     },
     android: {

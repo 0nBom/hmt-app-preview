@@ -8,6 +8,8 @@ import {
   appDeviceAuthenticationVerify,
   appDeviceRegistrationOptions,
   appDeviceRegistrationVerify,
+  appHandoffOptions,
+  appHandoffVerify,
   type AppDeviceChallenge,
   type AppDeviceProof,
 } from './api';
@@ -61,4 +63,18 @@ export async function verifyAppDevice(): Promise<void> {
   if (!(await module.getPublicKeyAsync())) throw new ApiError('DEVICE_KEY_MISSING', 0);
   const challenge = await appDeviceAuthenticationOptions();
   await appDeviceAuthenticationVerify(await prove(challenge, 'AUTHENTICATE'));
+}
+
+/**
+ * 웹 QR의 일회용 코드로 이 기기를 연결하고 앱 세션을 받는다 (hmt-backend docs/qr-app-login.md).
+ * 키는 처음 한 번만 만들고, 다시 연결할 때는 보관한 같은 키를 쓴다(다른 키면 서버가 409).
+ * bootstrap 쿠키·CSRF·Origin 은 client.ts 가 붙인다.
+ */
+export async function connectWithHandoff(code: string): Promise<void> {
+  const module = requireModule();
+  const publicKey = (await module.getPublicKeyAsync()) ?? (await module.createKeyAsync());
+  const platform = Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
+  const { binding_hash } = await appHandoffOptions(code, platform, publicKey);
+  const signature = await module.signAsync(hexToBase64(binding_hash));
+  await appHandoffVerify(code, signature);
 }

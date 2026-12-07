@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { ApiError, isApiConfigured } from '@/lib/api/client';
 import {
@@ -18,7 +19,7 @@ import {
   type Session,
 } from './api';
 import { useAuth } from './AuthContext';
-import { registerAppDevice, verifyAppDevice } from './deviceKey';
+import { connectWithHandoff, registerAppDevice, verifyAppDevice } from './deviceKey';
 import { createPasskey, getPasskeyAssertion } from './passkey';
 
 /**
@@ -31,8 +32,8 @@ import { createPasskey, getPasskeyAssertion } from './passkey';
  * app-device:  이 기기를 처음 등록 (기기 키를 만들어 공개키 등록 + 서명). 패스키 뒤 자동으로 진행
  * device-verify: 등록해 둔 기기 키로 서명해 세션을 켠다. 패스키 뒤 자동으로 진행
  *              (교육청·학교 관리자 계정은 기기 단계 없이 바로 READY)
- * scan:        웹 로그인 화면의 기기 등록 QR을 읽어 이 기기에 패스키를 만든다 (KAN-89).
- *              끝나면 아이디·비밀번호 → 패스키 → 기기 키 등록이 이어져 한 번에 들어간다.
+ * scan:        웹에서 "앱 연결"로 띄운 QR을 읽어 기기 키로 서명하고 바로 들어간다 (KAN-89).
+ *              첫 연결이면 기기 등록도 함께 끝난다. 앱(서버 연결)의 첫 화면이다.
  */
 export type SignInStep =
   | 'checking'
@@ -45,9 +46,13 @@ export type SignInStep =
   | 'device-verify'
   | 'scan';
 
-export function useSignIn() {
+/** 휴대폰 앱은 QR 연결로 시작한다. 웹 미리보기와 시연 모드는 아이디·비밀번호로 시작한다. */
+export const START_STEP: SignInStep = isApiConfigured && Platform.OS !== 'web' ? 'scan' : 'credentials';
+
+/** initialCode: 시스템 카메라로 연 앱 연결 링크의 코드. 있으면 세션 확인 대신 바로 연결한다. */
+export function useSignIn(initialCode?: string) {
   const { setLoginId, signedIn } = useAuth();
-  const [step, setStep] = useState<SignInStep>('checking');
+  const [step, setStep] = useState<SignInStep>(initialCode ? 'scan' : 'checking');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -97,7 +102,7 @@ export function useSignIn() {
         e instanceof ApiError &&
         (e.code === 'SESSION_CHANGED' || e.code === 'STATE_CONFLICT' || e.code === 'AUTHENTICATION_REQUIRED')
       ) {
-        setStep('credentials');
+        setStep(START_STEP);
         setError(authErrorMessage(e));
       } else {
         setError(authErrorMessage(e));
@@ -106,21 +111,6 @@ export function useSignIn() {
       setBusy(false);
     }
   };
-
-  // 이미 로그인된 세션이 있으면 이어서 진행한다
-  useEffect(() => {
-    let alive = true;
-    fetchSession().then(
-      (s) => {
-        if (alive) void run(() => follow(s));
-      },
-      () => alive && setStep('credentials'),
-    );
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const signIn = (loginId: string, password: string) =>
     run(async () => {
@@ -173,17 +163,23 @@ export function useSignIn() {
 
 
   /**
-   * 웹에서 받은 기기 등록 QR 코드로 이 기기에 패스키를 만든다.
-   * bootstrap(client.ts) → activation/options → 패스키 생성 → activation/verify.
-   * 서버는 활성화 뒤 비밀번호+패스키 로그인을 다시 요구하고, 그 로그인에서 기기 키가 등록된다.
+   * 웹 "앱 연결" QR의 일회용 코드로 이 기기를 연결한다 (hmt-backend docs/qr-app-login.md).
+   * bootstrap(client.ts) → app-handoffs/options → 기기 키 서명 → app-handoffs/verify → 세션 READY.
+   * 응답을 놓쳐 다시 시도하면 코드는 이미 쓰였으니(INVALID_APP_HANDOFF) 먼저 지금 로그인됐는지 본다.
    */
-  const activateWithQr = (registrationCode: string) =>
+  const connectWithQr = (code: string) =>
     run(async () => {
+      setStep('scan');
       setNotice(null);
-      const { ceremony_id, publicKey } = await activationOptions(registrationCode);
-      await activationVerify(ceremony_id, await createPasskey(publicKey));
-      setStep('credentials');
-      setNotice('패스키를 만들었어요. 아이디와 비밀번호로 로그인하면 이 기기가 등록돼요.');
+      try {
+        await connectWithHandoff(code);
+      } catch (e) {
+        const missed =
+          e instanceof ApiError && ['INVALID_APP_HANDOFF', 'NETWORK_ERROR', 'TIMEOUT'].includes(e.code);
+        const s = missed ? await fetchSession().catch(() => null) : null;
+        if (s?.next !== 'READY') throw e;
+      }
+      await follow(await fetchSession());
     });
 
   /**
@@ -203,6 +199,29 @@ export function useSignIn() {
       setNotice('계정을 켰어요. 방금 정한 비밀번호로 로그인해주세요.');
     });
 
+  // 링크로 받은 코드가 있으면 바로 연결하고, 없으면 이미 로그인된 세션이 있는지 보고 이어서 진행한다
+  useEffect(() => {
+    let alive = true;
+    if (initialCode) {
+      void Promise.resolve().then(() => {
+        if (alive) void connectWithQr(initialCode);
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    fetchSession().then(
+      (s) => {
+        if (alive) void run(() => follow(s));
+      },
+      () => alive && setStep(START_STEP),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const goTo = (s: SignInStep) => {
     setError(null);
     setNotice(null);
@@ -219,7 +238,7 @@ export function useSignIn() {
     activateIssued,
     verifyPasskey,
     registerPasskey,
-    activateWithQr,
+    connectWithQr,
     retryDevice,
     goTo,
   };

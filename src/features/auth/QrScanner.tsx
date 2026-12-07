@@ -6,23 +6,9 @@ import { Button } from '@/components/Button';
 import { Text } from '@/components/Text';
 import { colors, radius } from '@/constants/theme';
 
-/**
- * 웹 로그인 화면의 기기 등록 QR (POST /api/devices/registration-code 의 registration_code).
- * 웹은 코드 원문(43자)을 QR에 담는다. JSON {"registration_code": "..."} 도 받는다.
- * 코드는 URL 쿼리에 넣지 않는다(서버 규칙).
- */
-export function parseRegistrationQr(data: string): string | null {
-  const raw = data.trim();
-  if (/^[A-Za-z0-9_-]{43}$/.test(raw)) return raw;
-  try {
-    const code = (JSON.parse(raw) as { registration_code?: unknown }).registration_code;
-    return typeof code === 'string' && /^[A-Za-z0-9_-]{43}$/.test(code) ? code : null;
-  } catch {
-    return null;
-  }
-}
+import { parseAppConnectLink } from './appLink';
 
-/** QR을 한 번 읽으면 onCode 를 부른다. 같은 QR을 여러 번 읽어도 한 번만 넘긴다. */
+/** 웹 "앱 연결" QR을 한 번 읽으면 onCode 를 부른다. 같은 QR을 여러 번 읽어도 한 번만 넘긴다. */
 export function QrScanner({ onCode, onInvalid }: { onCode: (code: string) => void; onInvalid: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
   const handled = useRef(false);
@@ -51,7 +37,7 @@ export function QrScanner({ onCode, onInvalid }: { onCode: (code: string) => voi
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         onBarcodeScanned={({ data }) => {
           if (handled.current) return;
-          const code = parseRegistrationQr(data);
+          const code = parseAppConnectLink(data);
           if (code) {
             handled.current = true;
             onCode(code);

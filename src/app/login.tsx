@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 
 import { Button, LinkButton } from '@/components/Button';
@@ -7,11 +7,12 @@ import { Screen } from '@/components/Screen';
 import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors, radius } from '@/constants/theme';
+import { onConnectCode, takePendingConnectCode } from '@/features/auth/appLink';
 import { DevSessionForm } from '@/features/auth/DevSessionForm';
 import { QrScanner } from '@/features/auth/QrScanner';
 import { isPasskeySupported } from '@/features/auth/passkey';
 import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
-import { useSignIn } from '@/features/auth/useSignIn';
+import { START_STEP, useSignIn } from '@/features/auth/useSignIn';
 import { isApiConfigured, isDevSession } from '@/lib/api/client';
 
 const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
@@ -26,15 +27,24 @@ const NOTICES: Record<string, string> = {
 };
 
 /**
- * 학교 계정 로그인: 아이디·비밀번호 → 패스키 → (기기 등록)
- * 계정은 관리자가 발급한다. 처음에는 받은 아이디·일회용 코드로 비밀번호를 정하고 패스키를 만든다(issued).
+ * 학교 계정 로그인.
+ * 휴대폰 앱: 웹에서 "앱 연결"로 띄운 QR을 읽으면 바로 들어간다(scan). 아이디·비밀번호 로그인은 보조 수단이다.
+ * 웹 미리보기: 아이디·비밀번호 → 패스키. 처음에는 받은 아이디·일회용 코드로 비밀번호를 정한다(issued).
  */
 export default function LoginScreen() {
-  const flow = useSignIn();
+  // 시스템 카메라로 연 앱 연결 링크(/app/connect)에서 넘어왔으면 그 코드로 바로 연결한다
+  const [initialCode] = useState(takePendingConnectCode);
+  const flow = useSignIn(initialCode);
+  // 로그인 화면이 떠 있는 동안 시스템 카메라로 새 QR을 찍어도 그 코드로 연결한다
+  const connectRef = useRef(flow.connectWithQr);
+  useEffect(() => {
+    connectRef.current = flow.connectWithQr;
+  });
+  useEffect(() => onConnectCode((code) => void connectRef.current(code)), []);
   // 비밀번호를 바꾸거나 다른 기기에서 로그인해 세션이 끝나면 여기로 돌아온다
   const { notice: noticeParam } = useLocalSearchParams<{ notice?: string }>();
   const notice =
-    flow.notice ?? (flow.step === 'credentials' ? NOTICES[noticeParam ?? ''] ?? null : null);
+    flow.notice ?? (flow.step === START_STEP ? NOTICES[noticeParam ?? ''] ?? null : null);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -110,7 +120,7 @@ export default function LoginScreen() {
               />
               {isApiConfigured && Platform.OS !== 'web' && (
                 <LinkButton
-                  label="웹에 뜬 QR로 이 기기 등록하기"
+                  label="웹에 뜬 QR로 연결하기"
                   onPress={() => {
                     setScanHint(null);
                     setScanKey((k) => k + 1);
@@ -260,9 +270,10 @@ export default function LoginScreen() {
         >
           <Title>웹에 뜬 QR을 비춰주세요</Title>
           <Description>
-            컴퓨터에서 학맞통 웹에 로그인하면 기기 등록 QR이 나와요. QR을 읽으면 이 기기에 패스키를 만들고, 그다음
-            아이디와 비밀번호로 로그인하면 등록이 끝나요.
+            컴퓨터에서 학맞통 웹에 로그인하고 앱 연결을 누르면 QR이 나와요. QR을 읽으면 바로 들어가요. 처음 연결하면
+            이 휴대폰이 계정에 등록돼요.
           </Description>
+          {noticeBox}
           {flow.busy ? (
             <View style={styles.center}>
               <ActivityIndicator color={colors.primary} />
@@ -271,13 +282,12 @@ export default function LoginScreen() {
             !flow.error && (
               <QrScanner
                 key={scanKey}
-                onCode={flow.activateWithQr}
-                onInvalid={() => setScanHint('학맞통 기기 등록 QR이 아니에요. 웹에 뜬 QR을 비춰주세요.')}
+                onCode={flow.connectWithQr}
+                onInvalid={() => setScanHint('학맞통 앱 연결 QR이 아니에요. 웹에 뜬 QR을 비춰주세요.')}
               />
             )
           )}
           {scanHint && !flow.error && <Text style={styles.footerError}>{scanHint}</Text>}
-          {passkeyNote}
         </Screen>
       );
     }
