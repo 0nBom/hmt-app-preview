@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, LinkButton } from '@/components/Button';
-import { AlertIcon, StarIcon } from '@/components/Icons';
+import { AlertIcon, DocumentIcon, StarIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { ApiError } from '@/lib/api/client';
@@ -91,15 +91,25 @@ export default function ObservationScreen() {
           <StudentHeader
             student={student}
             right={
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="위기 신호 알리기"
-                onPress={() => router.push({ pathname: '/crisis/[studentId]', params: student.params })}
-                style={({ pressed }) => [styles.crisis, pressed && styles.crisisPressed]}
-              >
-                <AlertIcon size={16} color={colors.crisis} />
-                <Text style={styles.crisisLabel}>위기 신호</Text>
-              </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="지원 기록 보기"
+                  onPress={() => router.push({ pathname: '/support/[studentId]', params: student.params })}
+                  style={({ pressed }) => [styles.support, pressed && styles.supportPressed]}
+                >
+                  <DocumentIcon size={20} color={colors.ink2} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="위기 신호 알리기"
+                  onPress={() => router.push({ pathname: '/crisis/[studentId]', params: student.params })}
+                  style={({ pressed }) => [styles.crisis, pressed && styles.crisisPressed]}
+                >
+                  <AlertIcon size={16} color={colors.crisis} />
+                  <Text style={styles.crisisLabel}>위기 신호</Text>
+                </Pressable>
+              </View>
             }
           />
           {body}
@@ -148,7 +158,9 @@ function useSave(student: StudentRef, initial: ObservationRecord | null) {
         });
         idRef.current = null;
       }
-      router.dismissTo({ pathname: '/my-records', params: { saved: record.id } });
+      // 새 기록은 홈으로 돌아가 "저장했어요"를 띄우고, 내 기록에서 고친 기록은 내 기록으로 돌아간다
+      if (initial) router.dismissTo({ pathname: '/my-records', params: { saved: record.id } });
+      else router.dismissTo({ pathname: '/home', params: { saved: record.id } });
     } catch (e) {
       if (apiErrorCode(e) === 'IDEMPOTENCY_CONFLICT') idRef.current = null;
       setError(observationErrorMessage(e));
@@ -415,6 +427,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   crisisPressed: { backgroundColor: colors.crisisSoft },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  support: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  supportPressed: { backgroundColor: colors.bg },
   crisisLabel: { fontSize: 13.5, fontWeight: '700', color: colors.crisis },
 
   body: { paddingHorizontal: GUTTER, paddingTop: 14, paddingBottom: 28 },

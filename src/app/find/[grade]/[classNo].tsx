@@ -13,7 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackHeader } from '@/components/BackHeader';
-import { openRecord } from '@/features/record/openRecord';
+import { openRecord, parsePurpose } from '@/features/record/openRecord';
+import { CrisisPickNotice } from '@/features/students/CrisisPickNotice';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH } from '@/constants/theme';
 import { fetchClassRoster } from '@/features/students/api';
@@ -35,7 +36,8 @@ const PHOTO_RATIO = 84 / 111;
 export default function ClassPhotosScreen() {
   usePreventCapture();
 
-  const params = useLocalSearchParams<{ grade: string; classNo: string }>();
+  const params = useLocalSearchParams<{ grade: string; classNo: string; purpose?: string }>();
+  const purpose = parsePurpose(params.purpose);
   const grade = Number(params.grade);
   const classNo = Number(params.classNo);
   const roster = useAsync(() => fetchClassRoster(grade, classNo), [grade, classNo]);
@@ -94,6 +96,12 @@ export default function ClassPhotosScreen() {
           </View>
         )}
 
+        {purpose === 'crisis' && (
+          <View style={styles.crisisNotice}>
+            <CrisisPickNotice />
+          </View>
+        )}
+
         {/* 사진이 실제로 있을 때만 사진 안내를 한다 (KAN-58) */}
         {hasPhotos && (
           <View style={styles.notice}>
@@ -121,6 +129,7 @@ export default function ClassPhotosScreen() {
                 onPress={() =>
                   // 관찰 기록 저장은 학년·반·번호·이름으로 학생을 찾으므로 모두 넘긴다
                   openRecord({
+                    purpose,
                     student: {
                       studentId: item.id,
                       name: item.name,
@@ -139,7 +148,8 @@ export default function ClassPhotosScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>
-            {hasPhotos ? '얼굴을 누르면' : '학생을 누르면'} 바로 기록 화면으로 넘어가요
+            {hasPhotos ? '얼굴을 누르면' : '학생을 누르면'} 바로{' '}
+            {purpose === 'crisis' ? '위기 신호 알리기로' : '기록 화면으로'} 넘어가요
           </Text>
         </View>
       </View>
@@ -156,6 +166,8 @@ const StudentCard = memo(function StudentCard({
   width: number;
   onPress: () => void;
 }) {
+  // 사진이 없는 학생은 서버가 404 를 준다. 그때는 기본 그림으로 바꾼다
+  const [photoFailed, setPhotoFailed] = useState(false);
   return (
     <Pressable
       accessibilityRole="button"
@@ -164,9 +176,10 @@ const StudentCard = memo(function StudentCard({
       style={({ pressed }) => [{ width }, pressed && styles.pressed]}
     >
       <View style={[styles.photo, { width, height: width / PHOTO_RATIO }]}>
-        {student.photoUrl ? (
+        {student.photoUrl && !photoFailed ? (
           <Image
             source={{ uri: student.photoUrl }}
+            onError={() => setPhotoFailed(true)}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             // 학생 사진은 기기 디스크에 남기지 않는다
@@ -219,6 +232,7 @@ const styles = StyleSheet.create({
   noticeIcon: { width: 14, height: 14 },
   noticeText: { fontSize: 12, lineHeight: 17, color: colors.blueInk },
 
+  crisisNotice: { paddingHorizontal: SIDE, paddingTop: 12 },
   loading: { marginTop: 40 },
   error: { margin: 20, fontSize: 13, color: colors.danger },
   empty: { marginTop: 24, textAlign: 'center', fontSize: 13, color: colors.ink2 },

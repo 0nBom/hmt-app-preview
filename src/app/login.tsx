@@ -7,11 +7,12 @@ import { Screen } from '@/components/Screen';
 import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors, radius } from '@/constants/theme';
+import { DevSessionForm } from '@/features/auth/DevSessionForm';
 import { QrScanner } from '@/features/auth/QrScanner';
 import { isPasskeySupported } from '@/features/auth/passkey';
 import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
 import { useSignIn } from '@/features/auth/useSignIn';
-import { isApiConfigured } from '@/lib/api/client';
+import { isApiConfigured, isDevSession } from '@/lib/api/client';
 
 const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
 /** 관리자가 발급한 일회용 활성화 코드 (서버 IssuedActivationInput: 43자) */
@@ -63,7 +64,8 @@ export default function LoginScreen() {
       <Text style={styles.okText}>{notice}</Text>
     </View>
   );
-  const passkeyNote = !isPasskeySupported && (
+  // 시연 모드에서는 패스키를 쓰지 않는다
+  const passkeyNote = isApiConfigured && !isPasskeySupported && (
     <View style={styles.note}>
       <Text style={styles.noteText}>
         이 기기에서는 패스키를 쓸 수 없어요. iOS 16·Android 9 이상에서 화면 잠금을 켜고, Expo Go 가 아닌 개발
@@ -83,6 +85,10 @@ export default function LoginScreen() {
       );
 
     case 'credentials': {
+      // 개발 전용: 웹 시안과 같은 로컬 서버의 가짜 세션 (EXPO_PUBLIC_DEV_SESSION=1)
+      if (isDevSession) {
+        return <DevSessionForm busy={flow.busy} error={flow.error} notice={notice} onStart={flow.signInDev} />;
+      }
       const submit = () => {
         setTried(true);
         if (!LOGIN_ID.test(loginId.trim()) || !password) return;
@@ -116,7 +122,11 @@ export default function LoginScreen() {
           }
         >
           <Title>학교 계정으로 로그인</Title>
-          <Description>아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.</Description>
+          <Description>
+            {isApiConfigured
+              ? '아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.'
+              : '시연 모드예요. 아이디와 비밀번호를 아무거나 넣으면 들어가요.'}
+          </Description>
           {noticeBox}
           <TextField
             label="아이디"
@@ -205,15 +215,32 @@ export default function LoginScreen() {
       );
 
     case 'app-device':
+    case 'device-verify': {
+      const first = flow.step === 'app-device';
       return (
-        <Screen footer={<LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />}>
-          <Title>이 앱 기기를 등록해야 해요</Title>
+        <Screen
+          footer={
+            <>
+              {footerError}
+              {!flow.busy && flow.error && <Button label="다시 시도" onPress={flow.retryDevice} />}
+              <LinkButton label="다른 계정으로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>{first ? '이 기기를 등록하고 있어요' : '등록된 기기인지 확인하고 있어요'}</Title>
           <Description>
-            학생 정보는 등록된 앱 기기에서만 열려요. 앱 기기 등록에는 기기 보안 키와 App Attest·Play Integrity
-            증명이 필요해서, 해당 모듈을 붙인 개발 빌드에서 진행할 수 있어요.
+            {first
+              ? '학생 정보는 등록된 기기에서만 열려요. 이 기기에 보안 키를 만들어 계정에 연결해요. 한 계정에 기기 하나만 등록할 수 있어요.'
+              : '이 기기에 보관한 보안 키로 확인하면 바로 들어가요.'}
           </Description>
+          {flow.busy && (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          )}
         </Screen>
       );
+    }
 
     case 'scan': {
       const rescan = () => {
@@ -233,8 +260,8 @@ export default function LoginScreen() {
         >
           <Title>웹에 뜬 QR을 비춰주세요</Title>
           <Description>
-            컴퓨터에서 학맞통 웹에 로그인하면 기기 등록 QR이 나와요. QR을 읽으면 이 기기에 패스키를 만들어요. 그다음
-            아이디와 비밀번호로 로그인해주세요.
+            컴퓨터에서 학맞통 웹에 로그인하면 기기 등록 QR이 나와요. QR을 읽으면 이 기기에 패스키를 만들고, 그다음
+            아이디와 비밀번호로 로그인하면 등록이 끝나요.
           </Description>
           {flow.busy ? (
             <View style={styles.center}>
