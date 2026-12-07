@@ -8,7 +8,10 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "kr.onbom.hmt"
+      "bundleIdentifier": "kr.onbom.hmt",
+      "associatedDomains": [
+        "applinks:app.hmt.kro.kr"
+      ]
     },
     "android": {
       "package": "kr.onbom.hmt",
@@ -19,7 +22,24 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.hmt.kro.kr",
+              "pathPrefix": "/app/connect"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -37,7 +57,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "웹에 뜬 기기 등록 QR을 읽으려고 카메라를 써요.",
+          "cameraPermission": "웹에 뜬 앱 연결 QR을 읽으려고 카메라를 써요.",
           "recordAudioAndroid": false
         }
       ]
