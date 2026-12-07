@@ -266,12 +266,14 @@ function UnavailableRow({ record }: { record: ObservationRecord }) {
   return (
     <View
       accessible
-      accessibilityLabel={`지금은 열 수 없는 기록. ${line}`}
+      accessibilityLabel={`저장된 기록, 내용은 볼 수 없어요. ${line}`}
       style={styles.row}
     >
       <View style={styles.flex}>
-        <Text style={[styles.rowTitle, styles.rowMuted]}>지금은 열 수 없는 기록</Text>
-        <Text style={styles.rowSub}>{line}. 이 학생의 기록 열람 권한이 없거나 학년도가 바뀌었어요.</Text>
+        <Text style={[styles.rowTitle, styles.rowMuted]}>저장된 기록</Text>
+        <Text style={styles.rowSub}>
+          {line}. 저장은 잘 됐어요. 내용은 담임이나 상담 선생님처럼 이 학생 기록을 볼 수 있는 선생님에게만 보여요.
+        </Text>
       </View>
     </View>
   );
