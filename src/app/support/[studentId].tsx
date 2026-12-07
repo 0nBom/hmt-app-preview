@@ -15,6 +15,7 @@ import { Button, LinkButton } from '@/components/Button';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius, space } from '@/constants/theme';
 import { StudentHeader } from '@/features/students/StudentHeader';
+import { StudentObservationsSection, StudentProgressSection } from '@/features/students/StudentHistory';
 import { useStudentParams } from '@/features/students/student';
 import {
   fetchSupportRecord,
@@ -29,6 +30,7 @@ import { useAsync } from '@/lib/useAsync';
 
 /**
  * 학생 지원 기록 보기·고치기 (GET/POST /api/students/{id}).
+ * 아래에 지원 단계(GET /api/students/{id}/progress)와 이번 학년도 관찰기록(GET /api/students/{id}/observations)을 함께 보여준다.
  * 담당 교사들이 함께 쓰는 한 장짜리 메모다. 저장할 때 전체 내용과 마지막으로 받은 version 을 보내고,
  * 그 사이 다른 선생님이 고쳤으면(RECORD_CHANGED) 쓰던 내용은 그대로 두고 지금 저장된 내용을 함께 보여준다.
  */
@@ -202,6 +204,14 @@ function Editor({ studentId, initial }: { studentId: string; initial: SupportRec
               <Text style={styles.empty}>아직 지원 기록이 없어요.</Text>
             )}
           </View>
+        )}
+
+        {/* 고치는 동안에는 쓰는 칸에 집중하도록 숨긴다 */}
+        {!editing && (
+          <>
+            <StudentProgressSection studentId={studentId} />
+            <StudentObservationsSection studentId={studentId} />
+          </>
         )}
       </ScrollView>
 
