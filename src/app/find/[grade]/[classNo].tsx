@@ -20,6 +20,7 @@ import { colors, MAX_APP_WIDTH } from '@/constants/theme';
 import { fetchClassRoster } from '@/features/students/api';
 import type { Student } from '@/features/students/types';
 import { studentErrorMessage } from '@/features/students/errors';
+import { useStudentPhoto } from '@/features/students/photo';
 import { useAsync } from '@/features/students/useAsync';
 import { usePreventCapture } from '@/features/students/usePreventCapture';
 
@@ -56,7 +57,7 @@ export default function ClassPhotosScreen() {
   }, [roster.data, query]);
 
   const r = roster.data;
-  const hasPhotos = !!r?.students.some((s) => s.photoUrl);
+  const hasPhotos = !!r?.students.some((s) => s.photoPath);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -166,8 +167,8 @@ const StudentCard = memo(function StudentCard({
   width: number;
   onPress: () => void;
 }) {
-  // 사진이 없는 학생은 서버가 404 를 준다. 그때는 기본 그림으로 바꾼다
-  const [photoFailed, setPhotoFailed] = useState(false);
+  // 사진이 없거나 받지 못하면 기본 그림을 보여준다
+  const photo = useStudentPhoto(student.photoPath);
   return (
     <Pressable
       accessibilityRole="button"
@@ -176,10 +177,9 @@ const StudentCard = memo(function StudentCard({
       style={({ pressed }) => [{ width }, pressed && styles.pressed]}
     >
       <View style={[styles.photo, { width, height: width / PHOTO_RATIO }]}>
-        {student.photoUrl && !photoFailed ? (
+        {photo ? (
           <Image
-            source={{ uri: student.photoUrl }}
-            onError={() => setPhotoFailed(true)}
+            source={{ uri: photo }}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             // 학생 사진은 기기 디스크에 남기지 않는다

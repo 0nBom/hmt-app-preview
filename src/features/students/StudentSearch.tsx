@@ -5,7 +5,7 @@ import { ChevronRightIcon, SearchIcon, UserIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, radius } from '@/constants/theme';
 import { openRecord, type PickPurpose } from '@/features/record/openRecord';
-import { searchStudents, type StudentHit } from '@/features/students/api';
+import { fetchGradeColor, searchStudents, type StudentHit } from '@/features/students/api';
 import { studentErrorMessage } from '@/features/students/errors';
 import { useAsync } from '@/features/students/useAsync';
 
@@ -85,7 +85,9 @@ function Row({ student: s, purpose }: { student: StudentHit; purpose: PickPurpos
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${s.name}, ${where}. ${purpose === 'crisis' ? '위기 신호 알리기' : '기록하기'}`}
-      onPress={() =>
+      onPress={async () => {
+        // 체육복 색은 학교 설정을 한 번 받아 두고 쓴다. 못 받으면 색 없이 넘어간다
+        const uniform = await fetchGradeColor(s.grade).catch(() => undefined);
         openRecord({
           purpose,
           student: {
@@ -94,9 +96,10 @@ function Row({ student: s, purpose }: { student: StudentHit; purpose: PickPurpos
             grade: String(s.grade),
             classNo: String(s.classNo),
             number: String(s.number),
+            ...(uniform && { uniform }),
           },
-        })
-      }
+        });
+      }}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={styles.avatar}>
