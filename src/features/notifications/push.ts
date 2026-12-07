@@ -108,7 +108,13 @@ export function usePushRegistration() {
     if (Platform.OS === 'web') return;
     registerForPush().catch((e) => console.warn('[push] 등록 실패', e));
     if (!pushSupported) return;
-    const sub = Notifications.addPushTokenListener(() => {
+    // 토큰을 받아 오는 것만으로도 이 리스너가 같은 토큰으로 다시 불린다.
+    // 그때마다 다시 등록하면 끝없이 반복되며 서버가 429로 막으므로, 실제로 바뀐 토큰에만 반응한다.
+    let lastDeviceToken: string | null = null;
+    const sub = Notifications.addPushTokenListener(({ data }) => {
+      const next = typeof data === 'string' ? data : JSON.stringify(data);
+      if (next === lastDeviceToken) return;
+      lastDeviceToken = next;
       registerForPush().catch((e) => console.warn('[push] 재등록 실패', e));
     });
     return () => sub.remove();
