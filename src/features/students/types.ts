@@ -20,8 +20,8 @@ export type Student = {
   /** 출석 번호 */
   number: number;
   name: string;
-  /** 웹 관리화면에서 등록한 사진 주소. 아직 등록 전이면 null */
-  photoUrl: string | null;
+  /** 학생 사진 API 경로 (/api/students/{id}/photos/{photo_id}). 사진이 없거나 볼 권한이 없으면 null */
+  photoPath: string | null;
 };
 
 export type ClassRoster = ClassRoom & {

@@ -84,6 +84,23 @@ export async function apiGet<T>(path: string): Promise<T> {
   return parse<T>(path, await send(path, { method: 'GET' }));
 }
 
+/**
+ * 이미지 같은 바이너리를 세션 쿠키로 받아 data: URI 로 돌려준다.
+ * 이미지 컴포넌트(expo-image)의 네이티브 로더는 fetch 의 쿠키를 같이 보내지 않을 수 있어서 직접 받는다.
+ * 받은 내용은 메모리에만 두고 기기 디스크에 남기지 않는다.
+ */
+export async function apiGetDataUri(path: string): Promise<string> {
+  const res = await send(path, { method: 'GET' });
+  if (!res.ok) return parse<never>(path, res);
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new ApiError('DECODE_FAILED', res.status));
+    reader.readAsDataURL(blob);
+  });
+}
+
 type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type WriteOptions = { headers?: Record<string, string> };
 

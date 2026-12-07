@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -5,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ChevronLeftIcon, UserIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors } from '@/constants/theme';
+import { useStudentPhotoById } from './photo';
 import { studentLongLabel, type StudentRef } from './student';
 
 export function goBack() {
@@ -15,14 +17,19 @@ export function goBack() {
 /** 기록 화면 상단: 뒤로 · 사진 · 이름 · 학년반번호(체육복 색) · 오른쪽 동작 */
 export function StudentHeader({ student, right }: { student: StudentRef; right?: ReactNode }) {
   const info = studentLongLabel(student);
+  const photo = useStudentPhotoById(student.id);
   return (
     <View style={styles.bar}>
       <Pressable accessibilityRole="button" accessibilityLabel="뒤로" hitSlop={10} onPress={goBack} style={styles.back}>
         <ChevronLeftIcon />
       </Pressable>
-      {/* TODO: 학생 사진 API(GET /api/students/{id}/photos/{photo_id}) 연결 */}
       <View style={styles.photo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <UserIcon size={30} color={colors.ink4} />
+        {photo ? (
+          // 학생 사진은 기기 디스크에 남기지 않는다
+          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory" />
+        ) : (
+          <UserIcon size={30} color={colors.ink4} />
+        )}
       </View>
       <View style={styles.flex} accessible accessibilityLabel={`${student.name} ${info}`}>
         <Text style={styles.name} numberOfLines={1}>

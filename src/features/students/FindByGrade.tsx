@@ -93,7 +93,7 @@ function GradeCard({ grade, selected, onPress }: { grade: Grade; selected: boole
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${grade.grade}학년, ${grade.admissionYear} 입학, ${grade.colorName}`}
+      accessibilityLabel={[`${grade.grade}학년`, `${grade.admissionYear} 입학`, grade.colorName].filter(Boolean).join(', ')}
       onPress={onPress}
       style={({ pressed }) => [
         styles.gradeCard,
@@ -105,7 +105,7 @@ function GradeCard({ grade, selected, onPress }: { grade: Grade; selected: boole
       <View style={styles.gradeText}>
         <Text style={[styles.gradeTitle, { color: ink }]}>{grade.grade}학년</Text>
         <Text style={[styles.gradeSub, { color: ink }]}>
-          {grade.admissionYear} 입학 · {grade.colorName}
+          {grade.colorName ? `${grade.admissionYear} 입학, ${grade.colorName}` : `${grade.admissionYear} 입학`}
         </Text>
       </View>
       {selected && <Image source={CHECK} style={styles.check} />}

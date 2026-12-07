@@ -11,7 +11,7 @@
  */
 import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
+import { ApiError, apiGet, apiPatch, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
@@ -131,6 +131,12 @@ export async function fetchObservationCatalog(): Promise<ObservationCatalog> {
 /** 코드에 이름을 붙이기 전에 코드표를 한 번은 받아 둔다. 실패하면 코드 그대로 보인다. */
 async function ensureCatalog() {
   if (!catalogLoaded) await fetchObservationCatalog().catch(() => undefined);
+}
+
+/** 관찰 항목 코드 → 이름 ("E01" → "위축·표정 어두움"). 코드표를 못 받으면 코드 그대로 */
+export async function observationCodeLabels(codes: string[]): Promise<Record<string, string>> {
+  await ensureCatalog();
+  return Object.fromEntries(selections(codes).map((s) => [s.code, s.label]));
 }
 
 // ---- 저장 ----
@@ -307,6 +313,44 @@ export async function fetchMyObservations(before?: string): Promise<ObservationP
   );
   const next = start + PAGE_SIZE < entries.length ? String(start + PAGE_SIZE) : null;
   return { observations, next_cursor: next, has_more: next != null };
+}
+
+export type StudentObservationPage = { observations: ObservationRecord[]; next_offset: number | null };
+
+const STUDENT_PAGE_SIZE = 20;
+
+/**
+ * GET /api/students/{id}/observations?limit&offset — 한 학생의 이번 학년도 관찰기록 (최신순).
+ * 상담 직무, 그 반 담임, 개별 배정만 볼 수 있다. 작성자 정보는 주지 않는다.
+ * 시연 모드는 이 기기에 저장한 기록 중 그 학생 것만 보여준다.
+ */
+export async function fetchStudentObservations(studentId: string, offset = 0): Promise<StudentObservationPage> {
+  if (!isApiConfigured) {
+    const all = (await demoList()).observations.filter((r) => r.student_id === studentId);
+    return { observations: all, next_offset: null };
+  }
+  await ensureCatalog();
+  const q = new URLSearchParams({ limit: String(STUDENT_PAGE_SIZE), offset: String(offset) });
+  const [page, byId] = await Promise.all([
+    apiGet<{ rows: RecordRaw[]; has_more: boolean }>(
+      `/api/students/${encodeURIComponent(studentId)}/observations?${q}`,
+    ),
+    studentsById(),
+  ]);
+  return {
+    observations: page.rows.map((r) => fromServer(r, byId.get(r.student_id) ?? null)),
+    next_offset: page.has_more ? offset + page.rows.length : null,
+  };
+}
+
+/**
+ * PATCH /api/observations/{id}/critical { is_critical } — 중대 기록으로 표시하거나 해제한다.
+ * 학교 관리자만 할 수 있다(그 밖에는 403). 중대 기록은 일반 기록보다 오래 보관된다.
+ * 서버가 지금 표시 여부를 조회 응답에 주지 않아, 앱은 이번에 바꾼 결과만 알 수 있다.
+ */
+export async function setObservationCritical(id: string, critical: boolean): Promise<void> {
+  if (!isApiConfigured) return;
+  await apiPatch(`/api/observations/${encodeURIComponent(id)}/critical`, { is_critical: critical });
 }
 
 /** request_id 용 UUID v4. 중복 요청 구분용이라 보안 난수가 아니어도 된다. */
