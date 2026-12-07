@@ -150,6 +150,8 @@ const StudentCard = memo(function StudentCard({
   width: number;
   onPress: () => void;
 }) {
+  // 사진이 없는 학생은 서버가 404 를 준다. 그때는 기본 그림으로 바꾼다
+  const [photoFailed, setPhotoFailed] = useState(false);
   return (
     <Pressable
       accessibilityRole="button"
@@ -158,9 +160,10 @@ const StudentCard = memo(function StudentCard({
       style={({ pressed }) => [{ width }, pressed && styles.pressed]}
     >
       <View style={[styles.photo, { width, height: width / PHOTO_RATIO }]}>
-        {student.photoUrl ? (
+        {student.photoUrl && !photoFailed ? (
           <Image
             source={{ uri: student.photoUrl }}
+            onError={() => setPhotoFailed(true)}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             // 학생 사진은 기기 디스크에 남기지 않는다

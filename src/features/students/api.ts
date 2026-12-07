@@ -1,4 +1,4 @@
-import { apiGet, isApiConfigured } from '@/lib/api/client';
+import { API_URL, apiGet, isApiConfigured, isDevSession } from '@/lib/api/client';
 import type { ClassRoom, ClassRoster, Grade, Student } from './types';
 
 /**
@@ -9,7 +9,18 @@ import type { ClassRoom, ClassRoster, Grade, Student } from './types';
  * 학년·반·번호로 묶는다. 학번 형식이 아니면 학년·반 화면에 나오지 않는다.
  * EXPO_PUBLIC_API_URL 이 없으면 시연용 데이터를 쓴다.
  */
-export type DirectoryStudent = { id: string; reference: string; display_name: string };
+export type DirectoryStudent = {
+  id: string;
+  reference: string;
+  display_name: string;
+  /**
+   * 명세에 없는 개발용 필드(hmt-local-backend 가짜 세션): 명렬표의 실제 학년·반·번호.
+   * 이때 reference 는 "학교-학년도-20312" 형식이라 학번으로 풀 수 없어서 이 값을 먼저 쓴다.
+   */
+  grade?: number;
+  classroom?: number;
+  number?: number;
+};
 
 const CACHE_MS = 60_000;
 let cache: { at: number; promise: Promise<DirectoryStudent[]> } | null = null;
@@ -37,7 +48,10 @@ export function parseStudentReference(ref: string | null | undefined) {
 async function directoryByClass() {
   const list = await fetchStudentDirectory();
   return list.flatMap((s) => {
-    const p = parseStudentReference(s.reference);
+    const p =
+      s.grade && s.classroom && s.number
+        ? { grade: s.grade, classNo: s.classroom, number: s.number }
+        : parseStudentReference(s.reference);
     return p ? [{ ...p, id: s.id, name: s.display_name }] : [];
   });
 }
@@ -71,7 +85,7 @@ export async function fetchClassRoster(grade: number, classNo: number): Promise<
   const students: Student[] = (await directoryByClass())
     .filter((s) => s.grade === grade && s.classNo === classNo)
     .sort((a, b) => a.number - b.number)
-    .map((s) => ({ id: s.id, number: s.number, name: s.name, photoUrl: null }));
+    .map((s) => ({ id: s.id, number: s.number, name: s.name, photoUrl: devPhotoUrl(s.id) }));
   const gradeColor = (GRADE_COLORS.find((g) => g.grade === grade) ?? fallbackGrade(grade)).color;
   return { grade, classNo, department: '', gradeColor, students };
 }
@@ -108,6 +122,14 @@ export async function searchStudents(query: string): Promise<StudentHit[]> {
       byNumber ? `${st.grade}${pad(st.classNo)}${pad(st.number)}`.startsWith(q) : st.name.replace(/\s+/g, '').includes(q),
     )
     .sort((a, b) => a.grade - b.grade || a.classNo - b.classNo || a.number - b.number);
+}
+
+/**
+ * 개발용 로컬 서버에만 있는 학생 사진 (GET /api/students/{id}/photo, 세션 쿠키로 범위 확인).
+ * 클라우드 명세에는 사진 API 가 없어 그때는 null.
+ */
+function devPhotoUrl(id: string) {
+  return isDevSession ? `${API_URL}/api/students/${encodeURIComponent(id)}/photo` : null;
 }
 
 /** 학년 색. 서버에 학년 색 설정 API 가 없어 앱에 둔다. */
