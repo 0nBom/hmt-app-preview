@@ -16,8 +16,8 @@ export type Duty = {
   name: string;
   description: string;
   /**
-   * 기본 위기 알림 라우팅(crisis_routes)에 들어 있는 직무. 이 직무를 고르면 연락처 단계를 거친다.
-   * 학교 관리자가 라우팅을 바꿀 수 있으므로 실제 수신 여부는 서버 기준이다.
+   * 위기 알림을 받는 직무. '그 밖의 교직원'을 뺀 모든 직무가 받는다. 이 직무를 고르면 연락처 단계를 거친다.
+   * 실제 수신 여부는 학교 관리자의 위기 알림 대상 설정(crisis_routes)을 따르는 서버 기준이다.
    */
   receivesCrisisAlert: boolean;
 };
@@ -56,8 +56,8 @@ export const DUTIES: readonly Duty[] = [
   {
     code: 'CHILD_ABUSE',
     name: '아동폭력담당',
-    description: '직무 표시',
-    receivesCrisisAlert: false,
+    description: '아동학대 의심 알림',
+    receivesCrisisAlert: true,
   },
   {
     code: 'OTHER_STAFF',
