@@ -47,6 +47,16 @@ async function prove(
   return { challenge_id: challenge.challenge_id, challenge: challenge.challenge, signature };
 }
 
+/** 이 휴대폰에 기기 키가 있는지(한 번이라도 QR로 연결했는지). 모듈이 없거나 읽지 못하면 false */
+export async function hasDeviceKey(): Promise<boolean> {
+  if (!DeviceKey || Platform.OS === 'web') return false;
+  try {
+    return (await DeviceKey.getPublicKeyAsync()) != null;
+  } catch {
+    return false;
+  }
+}
+
 /** next=REGISTER_APP_DEVICE: 이 기기에 새 키를 만들고 등록한다. 성공하면 세션이 ACTIVE 가 된다. */
 export async function registerAppDevice(): Promise<void> {
   const module = requireModule();
@@ -72,9 +82,19 @@ export async function verifyAppDevice(): Promise<void> {
  */
 export async function connectWithHandoff(code: string): Promise<void> {
   const module = requireModule();
-  const publicKey = (await module.getPublicKeyAsync()) ?? (await module.createKeyAsync());
   const platform = Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
+  const publicKey = (await module.getPublicKeyAsync()) ?? (await module.createKeyAsync());
   const { binding_hash } = await appHandoffOptions(code, platform, publicKey);
-  const signature = await module.signAsync(hexToBase64(binding_hash));
-  await appHandoffVerify(code, signature);
+  try {
+    await appHandoffVerify(code, await module.signAsync(hexToBase64(binding_hash)));
+  } catch (e) {
+    // options 를 통과했다면 이 계정에는 지금 등록된 기기가 없다. 그런데도 verify 가 409 면
+    // 이 키가 이미 다른 등록에 쓰인 것이다. 서버는 키 지문(key_fingerprint)을 해제된 등록까지 포함해
+    // 겹치지 않게 막으므로, 기기 초기화 뒤 같은 폰으로 다시 연결하거나 한 폰에서 다른 계정을 연결하면 생긴다.
+    // 새 키를 만들어 같은 QR로 한 번만 다시 묶는다. 이 폰에 연결돼 있던 다른 계정은 다시 연결해야 한다.
+    if (!(e instanceof ApiError && e.code === 'APP_DEVICE_ALREADY_REGISTERED')) throw e;
+    const fresh = await module.createKeyAsync();
+    const retry = await appHandoffOptions(code, platform, fresh);
+    await appHandoffVerify(code, await module.signAsync(hexToBase64(retry.binding_hash)));
+  }
 }
