@@ -12,7 +12,7 @@ import { DevSessionForm } from '@/features/auth/DevSessionForm';
 import { QrScanner } from '@/features/auth/QrScanner';
 import { isPasskeySupported } from '@/features/auth/passkey';
 import { checkNewPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/features/auth/password';
-import { START_STEP, useSignIn } from '@/features/auth/useSignIn';
+import { useSignIn } from '@/features/auth/useSignIn';
 import { isApiConfigured, isDevSession } from '@/lib/api/client';
 
 const LOGIN_ID = /^[a-zA-Z0-9._-]{3,64}$/;
@@ -44,7 +44,7 @@ export default function LoginScreen() {
   // 비밀번호를 바꾸거나 다른 기기에서 로그인해 세션이 끝나면 여기로 돌아온다
   const { notice: noticeParam } = useLocalSearchParams<{ notice?: string }>();
   const notice =
-    flow.notice ?? (flow.step === START_STEP ? NOTICES[noticeParam ?? ''] ?? null : null);
+    flow.notice ?? (flow.step === flow.startStep ? NOTICES[noticeParam ?? ''] ?? null : null);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -86,6 +86,22 @@ export default function LoginScreen() {
 
   switch (flow.step) {
     case 'checking':
+      // 세션 확인이 일시 오류(429, 서버, 네트워크)로 실패하면 로그아웃시키지 않고 다시 시도하게 한다
+      if (flow.error) {
+        return (
+          <Screen
+            footer={
+              <>
+                {footerError}
+                <Button label="다시 시도" onPress={flow.recheck} />
+                <LinkButton label="로그인 화면으로" onPress={() => flow.goTo(flow.startStep)} />
+              </>
+            }
+          >
+            <Title>로그인 상태를 확인하지 못했어요</Title>
+          </Screen>
+        );
+      }
       return (
         <Screen>
           <View style={styles.center}>
@@ -133,9 +149,11 @@ export default function LoginScreen() {
         >
           <Title>학교 계정으로 로그인</Title>
           <Description>
-            {isApiConfigured
-              ? '아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.'
-              : '시연 모드예요. 아이디와 비밀번호를 아무거나 넣으면 들어가요.'}
+            {!isApiConfigured
+              ? '시연 모드예요. 아이디와 비밀번호를 아무거나 넣으면 들어가요.'
+              : Platform.OS !== 'web'
+                ? '이 휴대폰을 처음 쓸 때는 웹에 뜬 QR로 연결해요. 그다음부터는 아이디와 비밀번호로 들어와요.'
+                : '아이디와 비밀번호를 확인한 뒤 패스키로 한 번 더 확인해요.'}
           </Description>
           {noticeBox}
           <TextField

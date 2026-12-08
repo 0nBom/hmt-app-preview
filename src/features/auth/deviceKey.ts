@@ -47,6 +47,16 @@ async function prove(
   return { challenge_id: challenge.challenge_id, challenge: challenge.challenge, signature };
 }
 
+/** 이 휴대폰에 기기 키가 있는지(한 번이라도 QR로 연결했는지). 모듈이 없거나 읽지 못하면 false */
+export async function hasDeviceKey(): Promise<boolean> {
+  if (!DeviceKey || Platform.OS === 'web') return false;
+  try {
+    return (await DeviceKey.getPublicKeyAsync()) != null;
+  } catch {
+    return false;
+  }
+}
+
 /** next=REGISTER_APP_DEVICE: 이 기기에 새 키를 만들고 등록한다. 성공하면 세션이 ACTIVE 가 된다. */
 export async function registerAppDevice(): Promise<void> {
   const module = requireModule();

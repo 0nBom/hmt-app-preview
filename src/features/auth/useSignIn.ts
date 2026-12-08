@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { ApiError, isApiConfigured } from '@/lib/api/client';
@@ -19,7 +19,7 @@ import {
   type Session,
 } from './api';
 import { useAuth } from './AuthContext';
-import { connectWithHandoff, registerAppDevice, verifyAppDevice } from './deviceKey';
+import { connectWithHandoff, hasDeviceKey, registerAppDevice, verifyAppDevice } from './deviceKey';
 import { createPasskey, getPasskeyAssertion } from './passkey';
 
 /**
@@ -49,6 +49,15 @@ export type SignInStep =
 /** 휴대폰 앱은 QR 연결로 시작한다. 웹 미리보기와 시연 모드는 아이디·비밀번호로 시작한다. */
 export const START_STEP: SignInStep = isApiConfigured && Platform.OS !== 'web' ? 'scan' : 'credentials';
 
+/**
+ * 휴대폰 앱이라도 이 휴대폰을 한 번 QR로 연결해 기기 키가 있으면, 그다음부터는 아이디·비밀번호로 시작한다.
+ * (비밀번호 로그인 뒤 서버가 VERIFY_APP_DEVICE 를 주면 follow 가 기기 키로 서명해 바로 들어간다)
+ */
+async function firstStep(): Promise<SignInStep> {
+  if (START_STEP !== 'scan') return START_STEP;
+  return (await hasDeviceKey()) ? 'credentials' : 'scan';
+}
+
 /** initialCode: 시스템 카메라로 연 앱 연결 링크의 코드. 있으면 세션 확인 대신 바로 연결한다. */
 export function useSignIn(initialCode?: string) {
   const { setLoginId, signedIn } = useAuth();
@@ -56,6 +65,9 @@ export function useSignIn(initialCode?: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 로그인 첫 화면. 기기 키를 확인하기 전에는 기본값 */
+  const [startStep, setStartStep] = useState<SignInStep>(START_STEP);
+  const alive = useRef(true);
 
   /** 서버가 알려준 다음 단계로 간다. 기기 단계는 사용자 동작 없이 바로 진행하고 다시 세션을 확인한다. */
   const follow = async (s: Session): Promise<void> => {
@@ -102,7 +114,7 @@ export function useSignIn(initialCode?: string) {
         e instanceof ApiError &&
         (e.code === 'SESSION_CHANGED' || e.code === 'STATE_CONFLICT' || e.code === 'AUTHENTICATION_REQUIRED')
       ) {
-        setStep(START_STEP);
+        setStep(startStep);
         setError(authErrorMessage(e));
       } else {
         setError(authErrorMessage(e));
@@ -199,25 +211,46 @@ export function useSignIn(initialCode?: string) {
       setNotice('계정을 켰어요. 방금 정한 비밀번호로 로그인해주세요.');
     });
 
-  // 링크로 받은 코드가 있으면 바로 연결하고, 없으면 이미 로그인된 세션이 있는지 보고 이어서 진행한다
+  /**
+   * 이미 로그인된 세션이 있는지 보고 이어서 진행한다.
+   * 서버가 "로그인 안 됨"(4xx)이라고 답할 때만 로그인 첫 화면으로 간다. 429·5xx·네트워크 오류는
+   * 세션이 살아 있을 수 있으니 로그아웃처럼 보내지 않고 다시 시도하게 한다.
+   */
+  const checkSession = async () => {
+    const first = await firstStep();
+    if (!alive.current) return;
+    setStartStep(first);
+    try {
+      const s = await fetchSession();
+      if (alive.current) void run(() => follow(s));
+    } catch (e) {
+      if (!alive.current) return;
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429) setStep(first);
+      else setError('서버에 연결하지 못했어요. 잠시 뒤 다시 시도해주세요.');
+    }
+  };
+
+  const recheck = () => {
+    setError(null);
+    setNotice(null);
+    setStep('checking');
+    void checkSession();
+  };
+
+  // 링크로 받은 코드가 있으면 바로 연결하고, 없으면 세션부터 본다
   useEffect(() => {
-    let alive = true;
+    alive.current = true;
     if (initialCode) {
       void Promise.resolve().then(() => {
-        if (alive) void connectWithQr(initialCode);
+        if (alive.current) void connectWithQr(initialCode);
       });
-      return () => {
-        alive = false;
-      };
+    } else {
+      void Promise.resolve().then(() => {
+        if (alive.current) void checkSession();
+      });
     }
-    fetchSession().then(
-      (s) => {
-        if (alive) void run(() => follow(s));
-      },
-      () => alive && setStep(START_STEP),
-    );
     return () => {
-      alive = false;
+      alive.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -240,6 +273,8 @@ export function useSignIn(initialCode?: string) {
     registerPasskey,
     connectWithQr,
     retryDevice,
+    recheck,
+    startStep,
     goTo,
   };
 }
