@@ -29,7 +29,7 @@ import {
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
-import { MY_CLASSES } from '@/features/home/data';
+import { MY_CLASSES, STAFF_NAME } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
 import { fetchMeetingUnreadCount } from '@/features/meetings/notifications';
@@ -45,7 +45,6 @@ import { openRecord } from '@/features/record/openRecord';
 import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getDuties } from '@/constants/duties';
-import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
 import { isApiConfigured } from '@/lib/api/client';
