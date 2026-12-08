@@ -51,6 +51,7 @@ import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
 import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
 
 const GUTTER = 20;
 
@@ -60,6 +61,7 @@ const FIND_DESC = STUDENT_PHOTOS_AVAILABLE ? '이름을 몰라도 체육복 색�
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
+  const tabBarSpace = useTabBarSpace();
   const { loginId, me } = useAuth();
   // 서버 모드에서 아이디를 다시 읽는 동안은 시연용 자리 표시 이름을 보이지 않는다
   const staffName = loginId ?? (isApiConfigured ? '' : STAFF_NAME);
@@ -93,7 +95,11 @@ export default function HomeScreen() {
       <View style={styles.frame}>
         <AppHeader />
         <SavedNotice />
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          // iOS 탭바가 화면 위에 떠 있어 마지막 내용이 가리지 않게 그만큼 띄운다
+          contentContainerStyle={[styles.body, { paddingBottom: 32 + tabBarSpace }]}
+          keyboardShouldPersistTaps="handled"
+        >
           <Text style={styles.greeting}>{staffName ? `${staffName} 선생님` : ' '}</Text>
           {dutyNames ? <Text style={styles.duties}>{dutyNames}</Text> : null}
           <Text style={styles.title} accessibilityRole="header">

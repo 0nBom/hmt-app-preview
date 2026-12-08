@@ -26,9 +26,11 @@ import { formatLeft, useEditCountdown } from '@/features/observation/useEditCoun
 import { openRecord } from '@/features/record/openRecord';
 import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
+import { useTabBarSpace } from '@/lib/useTabBarSpace';
 
 /** 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를 보여준다) */
 export default function MyRecordsScreen() {
+  const tabBarSpace = useTabBarSpace();
   const { saved } = useLocalSearchParams<{ saved?: string }>();
   const list = useAsync('my-observations', () => fetchMyObservations(), (e) =>
     observationErrorMessage(e, '기록을 불러오지 못했어요.'),
@@ -78,7 +80,8 @@ export default function MyRecordsScreen() {
       <View style={styles.frame}>
         {!saved && <AppHeader />}
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          // iOS 탭바가 화면 위에 떠 있어 마지막 내용이 가리지 않게 그만큼 띄운다
+          contentContainerStyle={[styles.scroll, { paddingBottom: 24 + tabBarSpace }]}
           refreshControl={
             <RefreshControl
               refreshing={pulled && list.state === 'ready' && list.refreshing}
