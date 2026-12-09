@@ -4,47 +4,35 @@ import { Platform } from 'react-native';
 
 import { ApiError, isApiConfigured } from '@/lib/api/client';
 import {
-  activationOptions,
-  activationVerify,
   authErrorMessage,
   devSessionErrorMessage,
   fetchSession,
-  issuedActivationOptions,
-  issueRegistrationCode,
   login,
-  passkeyOptions,
-  passkeyVerify,
   startDevSession,
   type DevSessionInput,
   type Session,
 } from './api';
 import { useAuth } from './AuthContext';
 import { connectWithHandoff, hasDeviceKey, registerAppDevice, verifyAppDevice } from './deviceKey';
-import { createPasskey, getPasskeyAssertion } from './passkey';
 
 /**
- * credentials: 아이디·비밀번호
- * issued:      관리자가 발급한 계정 첫 활성화 (아이디·일회용 코드·새 비밀번호 → 패스키 만들기)
- * passkey:     패스키 2차 인증 (웹은 사용자 동작이 있어야 WebAuthn 을 부를 수 있어 버튼으로 시작)
- * transfer:    다른 곳(웹·이전 로그인 등)에 활성 로그인이 있음 → 여기서 계속할지 확인 (동시 로그인 1개 규칙).
- *              기기 1대 제한은 서버의 앱 기기 등록이 맡는다.
- * register:    아직 패스키가 없음 → 이 기기에 패스키 등록
- * app-device:  이 기기를 처음 등록 (기기 키를 만들어 공개키 등록 + 서명). 패스키 뒤 자동으로 진행
- * device-verify: 등록해 둔 기기 키로 서명해 세션을 켠다. 패스키 뒤 자동으로 진행
- *              (교육청·학교 관리자 계정은 기기 단계 없이 바로 READY)
- * scan:        웹에서 "앱 연결"로 띄운 QR을 읽어 기기 키로 서명하고 바로 들어간다 (KAN-89).
- *              첫 연결이면 기기 등록도 함께 끝난다. 앱(서버 연결)의 첫 화면이다.
+ * 앱은 패스키를 쓰지 않는다. 패스키는 웹 전용이고, 앱의 2차 인증은 기기 키 서명이다.
+ * 계정 처음 켜기(일회용 코드 + 패스키)와 비밀번호 바꾸기도 패스키가 필요해서 웹에서 한다.
+ *
+ * credentials:   아이디·비밀번호
+ * app-device:    이 기기를 처음 등록 (기기 키를 만들어 공개키 등록 + 서명). 자동으로 진행
+ * device-verify: 등록해 둔 기기 키로 서명해 세션을 켠다. 자동으로 진행
+ *                (교육청·학교 관리자 계정은 기기 단계 없이 바로 READY)
+ * scan:          웹에서 "앱 연결"로 띄운 QR을 읽어 기기 키로 서명하고 바로 들어간다 (KAN-89).
+ *                첫 연결이면 기기 등록도 함께 끝난다. 앱(서버 연결)의 첫 화면이다.
+ * web-required:  서버가 패스키를 요구함(next=PASSKEY·REGISTER_DEVICE)인데 QR을 읽을 수 없는 곳(웹 미리보기).
+ *                휴대폰 앱은 이때 scan 으로 보내 QR로 연결하게 한다.
  */
-export type SignInStep =
-  | 'checking'
-  | 'credentials'
-  | 'issued'
-  | 'passkey'
-  | 'transfer'
-  | 'register'
-  | 'app-device'
-  | 'device-verify'
-  | 'scan';
+export type SignInStep = 'checking' | 'credentials' | 'app-device' | 'device-verify' | 'scan' | 'web-required';
+
+/** 서버가 패스키를 요구할 때 갈 곳. 휴대폰은 QR 연결, 웹 미리보기는 안내 화면 */
+const NEEDS_LINK_STEP: SignInStep = Platform.OS === 'web' ? 'web-required' : 'scan';
+const NEEDS_LINK_NOTICE = '이 휴대폰은 아직 계정에 연결되지 않았어요. 웹에 뜬 QR로 연결해주세요.';
 
 /** 휴대폰 앱은 QR 연결로 시작한다. 웹 미리보기와 시연 모드는 아이디·비밀번호로 시작한다. */
 export const START_STEP: SignInStep = isApiConfigured && Platform.OS !== 'web' ? 'scan' : 'credentials';
@@ -78,10 +66,8 @@ export function useSignIn(initialCode?: string) {
         router.replace('/home');
         return;
       case 'PASSKEY':
-        setStep('passkey');
-        return;
       case 'REGISTER_DEVICE':
-        setStep('register');
+        needsLink();
         return;
       case 'REGISTER_APP_DEVICE':
         setStep('app-device');
@@ -95,6 +81,12 @@ export function useSignIn(initialCode?: string) {
   };
 
 
+  /** 이 기기가 아직 계정에 연결되지 않았다. 앱에서는 패스키 대신 웹 QR로 연결한다. */
+  const needsLink = () => {
+    if (NEEDS_LINK_STEP === 'scan') setNotice(NEEDS_LINK_NOTICE);
+    setStep(NEEDS_LINK_STEP);
+  };
+
   const run = async (task: () => Promise<void>, message = authErrorMessage) => {
     if (busy) return;
     setBusy(true);
@@ -104,12 +96,8 @@ export function useSignIn(initialCode?: string) {
     } catch (e) {
       if (message !== authErrorMessage) {
         setError(message(e));
-      } else if (e instanceof ApiError && e.code === 'TRANSFER_CONFIRMATION_REQUIRED') {
-        setStep('transfer');
       } else if (e instanceof ApiError && (e.code === 'FRESH_MFA_REQUIRED' || e.code === 'MFA_REQUIRED')) {
-        // 기기 등록은 패스키 인증 후 2분 안에 해야 한다. 패스키부터 다시 한다.
-        setStep('passkey');
-        setError(authErrorMessage(e));
+        needsLink();
       } else if (
         e instanceof ApiError &&
         (e.code === 'SESSION_CHANGED' || e.code === 'STATE_CONFLICT' || e.code === 'AUTHENTICATION_REQUIRED')
@@ -127,7 +115,7 @@ export function useSignIn(initialCode?: string) {
   const signIn = (loginId: string, password: string) =>
     run(async () => {
       setNotice(null);
-      // 시연 모드: 서버가 없으니 형식만 맞으면 통과시키고 패스키 없이 잠금 해제로 보낸다.
+      // 시연 모드: 서버가 없으니 형식만 맞으면 통과시키고 잠금 해제로 보낸다.
       // 직무는 관리자가 계정을 발급할 때 정하므로 앱에서 고르지 않는다.
       if (!isApiConfigured) {
         setLoginId(loginId.trim());
@@ -150,30 +138,8 @@ export function useSignIn(initialCode?: string) {
       await follow(await fetchSession());
     }, devSessionErrorMessage);
 
-  const verifyPasskey = (approveTransfer = false) =>
-    run(async () => {
-      const { ceremony_id, publicKey } = await passkeyOptions(approveTransfer);
-      const credential = await getPasskeyAssertion(publicKey);
-      await passkeyVerify(ceremony_id, credential);
-      await follow(await fetchSession());
-    });
-
   /** 기기 단계에서 실패했을 때 다시 시도. 세션 상태부터 다시 본다. */
   const retryDevice = () => run(async () => follow(await fetchSession()));
-
-  /**
-   * 비밀번호만 확인된 상태에서 패스키가 없으면, 등록 코드를 받아 이 기기에 패스키를 만든다.
-   * 끝나면 서버가 비밀번호+패스키로 다시 로그인하라고 한다.
-   */
-  const registerPasskey = () =>
-    run(async () => {
-      const { registration_code } = await issueRegistrationCode();
-      const { ceremony_id, publicKey } = await activationOptions(registration_code);
-      await activationVerify(ceremony_id, await createPasskey(publicKey));
-      setStep('credentials');
-      setNotice('패스키를 등록했어요. 아이디와 비밀번호로 다시 로그인해주세요.');
-    });
-
 
   /**
    * 웹 "앱 연결" QR의 일회용 코드로 이 기기를 연결한다 (hmt-backend docs/qr-app-login.md).
@@ -193,23 +159,6 @@ export function useSignIn(initialCode?: string) {
         if (s?.next !== 'READY') throw e;
       }
       await follow(await fetchSession());
-    });
-
-  /**
-   * 관리자가 발급한 계정의 첫 활성화. 끝나면 서버가 비밀번호+패스키로 다시 로그인하라고 한다
-   * (activation/verify → next=PASSWORD_AND_PASSKEY_LOGIN). 아이디는 로그인 화면에 채워 둔다.
-   */
-  const activateIssued = (input: { login_id: string; activation_code: string; password: string }) =>
-    run(async () => {
-      if (!isApiConfigured) {
-        setStep('credentials');
-        setNotice('시연 모드라 계정을 켠 것으로 처리했어요. 방금 정한 비밀번호로 로그인해주세요.');
-        return;
-      }
-      const { ceremony_id, publicKey } = await issuedActivationOptions(input);
-      await activationVerify(ceremony_id, await createPasskey(publicKey));
-      setStep('credentials');
-      setNotice('계정을 켰어요. 방금 정한 비밀번호로 로그인해주세요.');
     });
 
   /**
@@ -274,9 +223,6 @@ export function useSignIn(initialCode?: string) {
     notice,
     signIn,
     signInDev,
-    activateIssued,
-    verifyPasskey,
-    registerPasskey,
     connectWithQr,
     retryDevice,
     recheck,

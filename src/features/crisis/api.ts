@@ -236,7 +236,7 @@ function demoStatus(id: string): CrisisAlertStatus {
 const MESSAGES: Record<string, string> = {
   AUTHENTICATION_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
   PRIMARY_AUTH_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
-  MFA_REQUIRED: '패스키 인증이 필요해요. 다시 로그인해주세요.',
+  MFA_REQUIRED: '2차 인증이 필요해요. 다시 로그인해주세요.',
   APP_DEVICE_REQUIRED: '등록된 앱 기기에서만 보낼 수 있어요. 전문상담교사나 교감에게 직접 알려주세요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 보낼 수 있어요. 전문상담교사나 교감에게 직접 알려주세요.',
   FORBIDDEN: '계정 승인 전이라 위기 신호를 보낼 수 없어요. 전문상담교사나 교감에게 직접 알려주세요.',
