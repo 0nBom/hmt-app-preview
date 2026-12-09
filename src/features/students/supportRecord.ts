@@ -6,7 +6,7 @@
  * 담당으로 배정된 교사만 보고 고칠 수 있다(서버 DB RLS). 배정이 없으면 404 NOT_FOUND 로 온다.
  * 다른 사람이 먼저 고쳤으면 version 이 달라 409 RECORD_CHANGED 가 온다.
  */
-import { ApiError, apiGet, apiPost, isApiConfigured } from '@/lib/api/client';
+import { ApiError, apiGet, apiPost } from '@/lib/api/client';
 
 export const SUPPORT_NOTE_MAX = 4000;
 
@@ -20,13 +20,11 @@ export type SupportRecord = {
 
 const path = (id: string) => `/api/students/${encodeURIComponent(id)}`;
 
-export function fetchSupportRecord(studentId: string, demoName = ''): Promise<SupportRecord> {
-  if (!isApiConfigured) return Promise.resolve(demoGet(studentId, demoName));
+export function fetchSupportRecord(studentId: string): Promise<SupportRecord> {
   return apiGet<SupportRecord>(path(studentId));
 }
 
 export function saveSupportRecord(studentId: string, supportNote: string, version: number): Promise<SupportRecord> {
-  if (!isApiConfigured) return demoSave(studentId, supportNote, version);
   return apiPost<SupportRecord>(path(studentId), { support_note: supportNote, version });
 }
 
@@ -47,26 +45,4 @@ const MESSAGES: Record<string, string> = {
 
 export function supportRecordErrorMessage(e: unknown, fallback: string): string {
   return (e instanceof ApiError && MESSAGES[e.code]) || fallback;
-}
-
-// ---- 시연 모드 (앱을 끄면 사라진다) ----
-
-const demo = new Map<string, SupportRecord>();
-
-function demoGet(id: string, name: string): SupportRecord {
-  let r = demo.get(id);
-  if (!r) {
-    r = { id, reference: '', display_name: name, support_note: '', version: 0 };
-    demo.set(id, r);
-  }
-  return { ...r };
-}
-
-async function demoSave(id: string, note: string, version: number): Promise<SupportRecord> {
-  const cur = demoGet(id, '');
-  if (cur.version !== version) throw new ApiError('RECORD_CHANGED', 409);
-  if (note.length > SUPPORT_NOTE_MAX) throw new ApiError('INVALID_REQUEST', 422);
-  const next = { ...cur, support_note: note, version: version + 1 };
-  demo.set(id, next);
-  return { ...next };
 }

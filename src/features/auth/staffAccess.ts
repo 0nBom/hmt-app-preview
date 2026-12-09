@@ -3,7 +3,7 @@
  * → { user_id, school_role, student_record_scope, receives_all_crisis_alerts, can_write_observations, can_convene_meetings }
  * 서버가 직무 승인 상태로 계산한 값이라 앱은 보여주기만 한다. 실제 허용 여부는 API 마다 서버가 다시 판단한다.
  */
-import { apiGet, isApiConfigured } from '@/lib/api/client';
+import { apiGet } from '@/lib/api/client';
 
 export type StaffAccess = {
   user_id: string;
@@ -17,7 +17,6 @@ export type StaffAccess = {
 };
 
 export function fetchMyStaffAccess(): Promise<StaffAccess | null> {
-  if (!isApiConfigured) return Promise.resolve(null);
   return apiGet<StaffAccess>('/api/me/staff-access');
 }
 

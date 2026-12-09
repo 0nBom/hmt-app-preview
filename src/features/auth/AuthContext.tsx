@@ -4,7 +4,6 @@ import { AppState } from 'react-native';
 
 import {
   endSession,
-  isApiConfigured,
   isAuthError,
   isSessionActive,
   markSignedIn,
@@ -34,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const meRequest = useRef(0);
 
   const loadMe = useCallback(() => {
-    if (!isApiConfigured || !isSessionActive()) return;
+    if (!isSessionActive()) return;
     const n = ++meRequest.current;
     fetchMe().then(
       (m) => {
@@ -63,7 +62,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 앱을 새로 열거나 웹에서 새로고침하면 메모리가 비므로, 남아 있는 서버 세션에서 아이디를 다시 읽는다
   useEffect(() => {
-    if (!isApiConfigured) return;
     let alive = true;
     fetchSession().then(
       (s) => {
@@ -81,7 +79,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 다른 기기에서 로그인하면 서버가 이 기기 세션을 파기한다(동시 로그인 1개).
   // 어느 화면에서든 인증 오류가 오면 api/client 가 알려주고, 여기서 로그인 화면으로 보낸다.
   useEffect(() => {
-    if (!isApiConfigured) return;
     setSessionEndedHandler(() => {
       setLoginId(null);
       router.replace({ pathname: '/login', params: { notice: 'session-ended' } });
@@ -91,7 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 앱이 백그라운드에 있는 동안 세션이 끝났거나 관리자가 직무를 바꿨을 수 있다. 다시 앞으로 오면 확인한다.
   useEffect(() => {
-    if (!isApiConfigured) return;
     let prev = AppState.currentState;
     const sub = AppState.addEventListener('change', (next) => {
       const cameBack = prev !== 'active' && next === 'active';
@@ -100,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fetchSession().then(
         (s) => {
           if (!isSessionActive()) return;
-          // 오래 쉬어 재인증이 필요하면(REAUTH_REQUIRED 등) 로그인 화면이 세션을 보고 패스키 단계로 이어간다
+          // 오래 쉬어 재인증이 필요하면(REAUTH_REQUIRED 등) 로그인 화면이 세션을 보고 다음 단계로 이어간다
           if (s.next !== 'READY') router.replace('/login');
           else loadMe();
         },

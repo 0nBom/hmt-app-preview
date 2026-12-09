@@ -8,7 +8,7 @@
  * - GET  /api/me/meeting-review-signals/unread-count
  * - POST /api/me/meeting-review-signals/{id}/ack
  */
-import { apiGet, apiPost, isApiConfigured } from '@/lib/api/client';
+import { apiGet, apiPost } from '@/lib/api/client';
 
 export type MeetingNoticeKind = 'CONVOKED' | 'UPDATED' | 'CANCELLED';
 
@@ -52,20 +52,17 @@ export type MeetingNotificationPage = { notifications: MeetingNotification[]; ne
 export type MeetingReviewPage = { signals: MeetingReviewSignal[]; next_cursor: string | null };
 
 export function fetchMeetingNotifications(before?: string): Promise<MeetingNotificationPage> {
-  if (!isApiConfigured) return Promise.resolve({ notifications: [], next_cursor: null });
   const q = before ? `?before=${encodeURIComponent(before)}` : '';
   return apiGet(`/api/me/meeting-notifications${q}`);
 }
 
 export function fetchMeetingReviewSignals(before?: string): Promise<MeetingReviewPage> {
-  if (!isApiConfigured) return Promise.resolve({ signals: [], next_cursor: null });
   const q = before ? `?before=${encodeURIComponent(before)}` : '';
   return apiGet(`/api/me/meeting-review-signals${q}`);
 }
 
 /** 확인하지 않은 회의 알림 수 (소집 알림 + 소집 검토 알림). 한쪽을 못 받으면 0으로 센다 */
 export async function fetchMeetingUnreadCount(): Promise<{ notices: number; reviews: number }> {
-  if (!isApiConfigured) return { notices: 0, reviews: 0 };
   const count = (path: string) =>
     apiGet<{ unread_count: number }>(path).then(
       (r) => r.unread_count,

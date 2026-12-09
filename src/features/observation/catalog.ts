@@ -64,8 +64,8 @@ export const LIMITS = {
   memo: 1000,
 } as const;
 
-/** 시연 모드(EXPO_PUBLIC_API_URL 없음)에서 쓰는 고등학교 코드표. 서버 시드와 같다. */
-export const DEMO_CATALOG: ObservationCatalog = {
+/** 서버 코드표를 받기 전에 쓰는 고등학교 코드표. 서버 시드와 같다. */
+export const FALLBACK_CATALOG: ObservationCatalog = {
   school_level: 'HIGH',
   areaTitles: {},
   intensities: DEFAULT_INTENSITIES,

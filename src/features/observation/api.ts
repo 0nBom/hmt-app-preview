@@ -7,16 +7,16 @@
  *
  * 서버에는 '내가 쓴 기록 목록'이 없다(GET /api/observations 는 405). 그래서 이 기기에서 저장한 기록의
  * ID만 계정별로 남겨 두고(myRecords.ts) 내 기록 화면은 그 ID를 서버에서 하나씩 다시 받는다.
- * 고치기 API 도 없어 고치기는 시연 모드에서만 된다.
+ * 고치기 API 도 없어 앱에서 고치기는 하지 않는다.
  */
 import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPatch, apiPost, isApiConfigured, onSessionReset } from '@/lib/api/client';
+import { ApiError, apiGet, apiPatch, apiPost, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
   DEFAULT_PLACES,
-  DEMO_CATALOG,
+  FALLBACK_CATALOG,
   STRENGTH,
   type AreaCode,
   type Category,
@@ -26,7 +26,6 @@ import {
   type Option,
   type Place,
 } from './catalog';
-import { demoCreate, demoEdit, demoGet, demoList } from './demoStore';
 import { listMyRecordIds, rememberMyRecord } from './myRecords';
 
 /** 기록 대상 학생. 서버는 학생 id 가 아니라 현재 학적(학년·반·번호)과 이름으로 찾는다. */
@@ -41,7 +40,7 @@ export type ObservationData = {
 };
 
 export type ObservationInput = ObservationData & { student: ObservationStudent };
-/** 시연 모드 고치기용 */
+/** 고치기 요청 형식 (서버에 고치기 API 가 생기면 쓴다) */
 export type ObservationEdit = ObservationData & { version: number };
 
 export type Selection = { code: string; category: Category; label: string };
@@ -93,7 +92,7 @@ type ObservationForm = {
 
 const AREA_CODES = new Set<string>(AREAS.map((a) => a.code));
 /** 저장 응답의 코드에 이름을 붙이려고 마지막으로 받은 코드표를 기억한다. */
-let lastCatalog: ObservationCatalog = DEMO_CATALOG;
+let lastCatalog: ObservationCatalog = FALLBACK_CATALOG;
 let catalogLoaded = false;
 
 function toCatalog(form: ObservationForm): ObservationCatalog {
@@ -122,7 +121,6 @@ function toCatalog(form: ObservationForm): ObservationCatalog {
 
 /** GET /api/observation-form — 로그인한 교사의 학교급 코드표 */
 export async function fetchObservationCatalog(): Promise<ObservationCatalog> {
-  if (!isApiConfigured) return DEMO_CATALOG;
   lastCatalog = toCatalog(await apiGet<ObservationForm>('/api/observation-form'));
   catalogLoaded = true;
   return lastCatalog;
@@ -159,7 +157,7 @@ const created = new Map<string, ObservationRecord>();
 onSessionReset(() => {
   created.clear();
   catalogLoaded = false;
-  lastCatalog = DEMO_CATALOG;
+  lastCatalog = FALLBACK_CATALOG;
 });
 
 function selections(codes: string[]): Selection[] {
@@ -173,14 +171,13 @@ function selections(codes: string[]): Selection[] {
 /**
  * POST /api/observations
  * 같은 Idempotency-Key 로 같은 내용을 다시 보내면 서버가 같은 기록을 돌려준다(재시도 안전).
- * `studentInfo` 는 저장 완료·시연 목록에 보일 학생 표시용이다.
+ * `studentInfo` 는 저장 완료 화면에 보일 학생 표시용이다.
  */
 export async function createObservation(
   input: ObservationInput,
   idempotencyKey: string,
   studentInfo: { id: string; reference: string },
 ): Promise<ObservationRecord> {
-  if (!isApiConfigured) return demoCreate(input, studentInfo);
   const r = await apiPost<CreatedRaw>('/api/observations', input, {
     headers: { 'Idempotency-Key': idempotencyKey },
   });
@@ -211,9 +208,8 @@ export async function createObservation(
   return record;
 }
 
-/** 시연 모드에서만 고칠 수 있다(서버에 고치기 API 없음). */
-export async function editObservation(id: string, input: ObservationEdit): Promise<ObservationRecord> {
-  if (!isApiConfigured) return demoEdit(id, input);
+/** 서버에 고치기 API 가 없다. 서버 기록은 can_edit 이 false 라 화면에서 고치기로 들어오지 않는다. */
+export async function editObservation(_id: string, _input: ObservationEdit): Promise<ObservationRecord> {
   throw new ApiError('EDIT_NOT_SUPPORTED', 0);
 }
 
@@ -251,7 +247,6 @@ async function studentsById() {
  * 권한 밖·없는 기록은 NOT_FOUND.
  */
 export async function fetchObservation(id: string): Promise<ObservationRecord> {
-  if (!isApiConfigured) return demoGet(id);
   const just = created.get(id);
   if (just) return just;
   await ensureCatalog();
@@ -294,7 +289,6 @@ function unavailableRecord(id: string, at: string): ObservationRecord {
  * `before` 는 앞 페이지의 next_cursor. 지금 권한으로 열 수 없는 기록은 unavailable 로 돌려준다.
  */
 export async function fetchMyObservations(before?: string): Promise<ObservationPage> {
-  if (!isApiConfigured) return demoList();
   const entries = await listMyRecordIds(await currentUserId());
   const start = Math.max(0, Number(before) || 0);
   const slice = entries.slice(start, start + PAGE_SIZE);
@@ -322,13 +316,8 @@ const STUDENT_PAGE_SIZE = 20;
 /**
  * GET /api/students/{id}/observations?limit&offset — 한 학생의 이번 학년도 관찰기록 (최신순).
  * 상담 직무, 그 반 담임, 개별 배정만 볼 수 있다. 작성자 정보는 주지 않는다.
- * 시연 모드는 이 기기에 저장한 기록 중 그 학생 것만 보여준다.
  */
 export async function fetchStudentObservations(studentId: string, offset = 0): Promise<StudentObservationPage> {
-  if (!isApiConfigured) {
-    const all = (await demoList()).observations.filter((r) => r.student_id === studentId);
-    return { observations: all, next_offset: null };
-  }
   await ensureCatalog();
   const q = new URLSearchParams({ limit: String(STUDENT_PAGE_SIZE), offset: String(offset) });
   const [page, byId] = await Promise.all([
@@ -349,7 +338,6 @@ export async function fetchStudentObservations(studentId: string, offset = 0): P
  * 서버가 지금 표시 여부를 조회 응답에 주지 않아, 앱은 이번에 바꾼 결과만 알 수 있다.
  */
 export async function setObservationCritical(id: string, critical: boolean): Promise<void> {
-  if (!isApiConfigured) return;
   await apiPatch(`/api/observations/${encodeURIComponent(id)}/critical`, { is_critical: critical });
 }
 
@@ -366,7 +354,7 @@ export function newRequestId(): string {
 const MESSAGES: Record<string, string> = {
   AUTHENTICATION_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
   PRIMARY_AUTH_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
-  MFA_REQUIRED: '패스키 인증이 필요해요. 다시 로그인해주세요.',
+  MFA_REQUIRED: '2차 인증이 필요해요. 다시 로그인해주세요.',
   APP_DEVICE_REQUIRED: '등록된 앱 기기에서만 기록할 수 있어요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 기록할 수 있어요.',
   FORBIDDEN: '계정 승인 전이라 관찰 기록을 남길 수 없어요.',

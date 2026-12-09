@@ -1,9 +1,9 @@
 /**
  * 받은 위기 알림 (수신자 화면·푸시 알림용).
  * 서버 호출은 ./api 의 fetchReceivedCrisisAlerts·acknowledgeCrisisAlert 를 그대로 쓰고,
- * 여기서는 시연 데이터·단건 찾기·표시용 값만 더한다.
+ * 여기서는 단건 찾기·표시용 값만 더한다.
  */
-import { ApiError, isApiConfigured } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/client';
 import { fetchStudentDirectory } from '@/features/students/api';
 
 import {
@@ -29,13 +29,11 @@ export const isAbuseSuspected = (code: CrisisCode) => code === 'C03' || code ===
 
 /** 받은 위기 알림함. 최신순, before 는 이전 페이지의 next_cursor */
 export function fetchReceivedAlerts(before?: string): Promise<ReceivedAlertPage> {
-  if (!isApiConfigured) return Promise.resolve({ alerts: DEMO_INBOX, next_cursor: null });
   return fetchReceivedCrisisAlerts(before);
 }
 
 /** 확인하지 않은 받은 알림 수. 불러온 페이지가 아니라 서버 전체 기준이다. */
 export async function fetchUnreadCount(): Promise<number> {
-  if (!isApiConfigured) return DEMO_INBOX.filter((a) => !a.acknowledged_at).length;
   return (await fetchUnreadCrisisCount()).unread_count;
 }
 
@@ -57,55 +55,15 @@ export async function fetchReceivedAlert(id: string): Promise<ReceivedAlert> {
 
 /** 수신 확인. 이미 확인했으면 처음 확인한 시각을 그대로 돌려준다. */
 export function acknowledgeReceivedAlert(id: string): Promise<{ id: string; acknowledged_at: string }> {
-  if (!isApiConfigured) return Promise.resolve(demoAck(id));
   return acknowledgeCrisisAlert(id);
 }
 
 /** 학생 이름. 수신함 응답에는 student_id 만 있어서 학생 목록에서 찾는다. 못 찾으면 null */
 export async function fetchStudentName(studentId: string): Promise<string | null> {
-  if (!isApiConfigured) return DEMO_STUDENT_NAMES[studentId] ?? null;
   try {
     const students = await fetchStudentDirectory();
     return students.find((s) => s.id === studentId)?.display_name ?? null;
   } catch {
     return null;
   }
-}
-
-// ---- 시연 모드 ----
-
-const DEMO_STUDENT_NAMES: Record<string, string> = {
-  'demo-student-1': '정○○',
-  'demo-student-2': '한○○',
-};
-
-const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
-
-/** 시연용 수신함 */
-const DEMO_INBOX: ReceivedAlert[] = [
-  {
-    id: 'demo-received-2',
-    student_id: 'demo-student-1',
-    crisis_code: 'C03',
-    content: 'C03 신체 학대 의심',
-    created_at: minutesAgo(12),
-    delivery_stage: 'SECONDARY',
-    acknowledged_at: null,
-  },
-  {
-    id: 'demo-received-1',
-    student_id: 'demo-student-2',
-    crisis_code: 'C07',
-    content: 'C07 가출·연락 두절',
-    created_at: minutesAgo(60 * 26),
-    delivery_stage: 'PRIMARY',
-    acknowledged_at: minutesAgo(60 * 25),
-  },
-];
-
-function demoAck(id: string) {
-  const alert = DEMO_INBOX.find((a) => a.id === id);
-  if (!alert) throw new ApiError('NOT_FOUND', 404);
-  alert.acknowledged_at ??= new Date().toISOString();
-  return { id, acknowledged_at: alert.acknowledged_at };
 }

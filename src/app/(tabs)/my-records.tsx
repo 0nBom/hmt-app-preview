@@ -24,7 +24,7 @@ import {
 } from '@/features/observation/format';
 import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { openRecord } from '@/features/record/openRecord';
-import { isApiConfigured } from '@/lib/api/client';
+import { parseStudentReference } from '@/features/students/api';
 import { useAsync } from '@/lib/useAsync';
 
 /** 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를 보여준다) */
@@ -183,15 +183,14 @@ function dedupe(pages: ObservationPage[]): ObservationRecord[] {
 }
 
 function openEdit(record: ObservationRecord) {
-  // 서버의 reference 는 학번(예: 20312)이라 학년·반을 알 수 없다. 시연 데이터의 "2-3" 형식일 때만 쓴다.
-  const [, grade, classNo] = /^(\d+)-(\d+)$/.exec(record.student?.reference ?? '') ?? [];
+  // 서버의 reference 는 학번(예: 20312)이라 학년·반·번호로 풀어 쓴다
+  const placed = parseStudentReference(record.student?.reference);
   router.push({
     pathname: '/observation/[studentId]',
     params: {
       studentId: record.student_id,
       name: record.student?.display_name ?? '학생',
-      ...(grade && { grade }),
-      ...(classNo && { classNo }),
+      ...(placed && { grade: String(placed.grade), classNo: String(placed.classNo) }),
       edit: record.id,
     },
   });
@@ -201,12 +200,12 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
   const name = record.student?.display_name ?? '학생';
   const strengths = record.format === 'coded' && record.observations.length > 0 ? record.strengths.length : 0;
   const left = useEditCountdown(record);
-  const [, grade, classNo] = /^(\d+)-(\d+)$/.exec(record.student?.reference ?? '') ?? [];
+  const placed = parseStudentReference(record.student?.reference);
 
   const next = () => {
     // 저장 완료는 한 번만 보여준다. 탭으로 돌아왔을 때는 목록만 보이게 한다.
     router.setParams({ saved: undefined });
-    openRecord(grade && classNo ? { classroom: `${grade}학년 ${classNo}반` } : {});
+    openRecord(placed ? { classroom: `${placed.grade}학년 ${placed.classNo}반` } : {});
   };
 
   return (
@@ -221,18 +220,6 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
         {name} 학생 · {recordLabels(record)}
         {strengths > 0 && `\n강점 ${strengths}개 함께 기록`}
       </Text>
-      {/* 서버에는 고치기 API 가 없어 시연 모드에서만 고칠 수 있는 시간을 보여준다 */}
-      {!isApiConfigured && (
-        <Text
-          style={[styles.savedTimer, left === 0 && styles.savedTimerOff]}
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={
-            left > 0 ? `${Math.ceil(left / 60)}분 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'
-          }
-        >
-          {left > 0 ? `${formatLeft(left)} 안에 고칠 수 있어요` : '고칠 수 있는 시간이 지났어요'}
-        </Text>
-      )}
       <View style={styles.savedActions}>
         {left > 0 && (
           <Pressable
