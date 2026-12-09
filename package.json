@@ -37,7 +37,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "push:ios-sim": "sh scripts/push-ios-sim.sh"
   },
   "private": true,
   "overrides": {
