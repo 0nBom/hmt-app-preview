@@ -6,7 +6,7 @@
  * 응답 필드는 앱 쪽 제안이다. 서버 계약이 확정되면 맞춘다.
  */
 import type { DutyCode } from '@/constants/duties';
-import { ApiError, apiGet, isApiConfigured } from '@/lib/api/client';
+import { ApiError, apiGet } from '@/lib/api/client';
 
 export type ConvocationState = 'SCHEDULED' | 'CANCELLED';
 
@@ -33,17 +33,12 @@ const PAGE_SIZE = 50;
 
 /** 내가 참석 대상인 소집. 일시 가까운 순 */
 export function fetchMyConvocations(before?: string): Promise<ConvocationPage> {
-  if (!isApiConfigured) return Promise.resolve({ convocations: DEMO, next_cursor: null });
   const q = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (before) q.set('before', before);
   return apiGet<ConvocationPage>(`/api/me/meeting-convocations?${q}`);
 }
 
 export function fetchConvocation(id: string): Promise<Convocation> {
-  if (!isApiConfigured) {
-    const found = DEMO.find((c) => c.id === id);
-    return found ? Promise.resolve(found) : Promise.reject(new ApiError('NOT_FOUND', 404));
-  }
   return apiGet<Convocation>(`/api/me/meeting-convocations/${encodeURIComponent(id)}`);
 }
 
@@ -62,41 +57,3 @@ const MESSAGES: Record<string, string> = {
 export function meetingErrorMessage(e: unknown, fallback: string) {
   return MESSAGES[e instanceof ApiError ? e.code : ''] ?? fallback;
 }
-
-// ---- 시연 모드 ----
-
-const at = (daysFromNow: number, hour: number, minute = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromNow);
-  d.setHours(hour, minute, 0, 0);
-  return d.toISOString();
-};
-
-const DEMO: Convocation[] = [
-  {
-    id: 'demo-meeting-1',
-    student_id: 'demo-student-1',
-    title: '학생맞춤통합지원 회의',
-    agenda: '신체 학대 의심 신고 후 보호 조치와 상담 연계를 논의합니다.',
-    scheduled_at: at(1, 15, 30),
-    location: '교무실 옆 소회의실',
-    duty_codes: ['PRINCIPAL', 'COUNSELOR', 'HOMEROOM'],
-    state: 'SCHEDULED',
-    crisis_alert_id: 'demo-received-2',
-    created_at: at(0, 9),
-    updated_at: at(0, 9),
-  },
-  {
-    id: 'demo-meeting-2',
-    student_id: 'demo-student-2',
-    title: '연락 두절 학생 사례 회의',
-    agenda: '결석이 이어지는 학생의 소재 확인 결과를 공유합니다.',
-    scheduled_at: at(3, 14),
-    location: '상담실',
-    duty_codes: ['PRINCIPAL', 'HOMEROOM'],
-    state: 'CANCELLED',
-    crisis_alert_id: null,
-    created_at: at(-1, 10),
-    updated_at: at(0, 8),
-  },
-];

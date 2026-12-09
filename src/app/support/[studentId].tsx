@@ -39,7 +39,7 @@ export default function SupportRecordScreen() {
   const student = useStudentParams();
   const loaded = useAsync(
     `support:${student.id}`,
-    () => fetchSupportRecord(student.id, student.name),
+    () => fetchSupportRecord(student.id),
     (e) => supportRecordErrorMessage(e, '지원 기록을 불러오지 못했어요.'),
   );
 

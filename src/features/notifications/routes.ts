@@ -14,7 +14,7 @@ export function hrefForNotification(data: unknown): Href | null {
   return null;
 }
 
-// 로그인·잠금 해제 전에 알림을 누르면 바로 열지 않고 기억해 뒀다가, 탭 화면에 들어온 뒤 연다.
+// 로그인을 마치기 전에 알림을 누르면 바로 열지 않고 기억해 뒀다가, 탭 화면에 들어온 뒤 연다.
 let unlocked = false;
 let pending: Href | null = null;
 
@@ -34,7 +34,7 @@ export function setPendingHref(href: Href) {
   pending = href;
 }
 
-/** 잠금 해제 직후 한 번 꺼낸다 */
+/** 로그인을 마치고 탭 화면에 들어온 직후 한 번 꺼낸다 */
 export function takePendingHref(): Href | null {
   const href = pending;
   pending = null;

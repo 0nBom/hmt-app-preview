@@ -125,7 +125,7 @@ type FormProps = { student: StudentRef; initial: ObservationRecord | null };
  * 새 기록: 같은 내용으로 다시 저장하면 같은 Idempotency-Key 를 보내 중복 저장을 막고,
  * 내용이 바뀌면 새 키를 쓴다 (서버 IDEMPOTENCY_CONFLICT 방지).
  * 서버는 학생을 학년·반·번호·이름으로 찾으므로 셋 중 하나라도 모르면 저장하지 않는다.
- * 고치기(시연 모드 전용): 불러온 version 을 함께 보낸다.
+ * 고치기: 불러온 version 을 함께 보낸다(서버에 고치기 API 가 없어 지금은 쓰이지 않는다).
  */
 function useSave(student: StudentRef, initial: ObservationRecord | null) {
   const idRef = useRef<{ key: string; id: string } | null>(null);

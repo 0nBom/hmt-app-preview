@@ -1,4 +1,4 @@
-import { apiGet, isApiConfigured, isDevSession, onSessionReset } from '@/lib/api/client';
+import { apiGet, onSessionReset } from '@/lib/api/client';
 import type { ClassRoom, ClassRoster, Grade, Student } from './types';
 
 /**
@@ -9,8 +9,6 @@ import type { ClassRoom, ClassRoster, Grade, Student } from './types';
  *   기본값(records)은 기록 열람 권한이 있는 학생만 준다. 학생 찾기는 관찰 입력이 목적이라 observation 을 쓴다.
  *   GET /api/students/{id}/photos/{photo_id} → 사진(PNG/JPEG). 기록 열람 권한이 있는 학생만 photo_id 가 온다.
  *   GET /api/school/grade-settings → { grades: [{ grade, uniform_color }] } 학교 관리자가 정한 학년별 체육복 색
- *
- * EXPO_PUBLIC_API_URL 이 없으면 시연용 데이터를 쓴다.
  */
 export type DirectoryStudent = {
   id: string;
@@ -20,16 +18,10 @@ export type DirectoryStudent = {
   class_no?: number | null;
   student_no?: number | null;
   photo_id?: string | null;
-  /**
-   * 명세에 없는 개발용 필드(hmt-local-backend 가짜 세션): 명렬표의 실제 반·번호.
-   * 이때 reference 는 "학교-학년도-20312" 형식이라 학번으로 풀 수 없어서 이 값을 먼저 쓴다.
-   */
-  classroom?: number;
-  number?: number;
 };
 
 /** 학생 사진을 보여줄 수 있는지. 사진은 서버가 학교에서 올린 것만 주고, 없으면 기본 그림을 보여준다. */
-export const STUDENT_PHOTOS_AVAILABLE = isApiConfigured;
+export const STUDENT_PHOTOS_AVAILABLE = true;
 
 const CACHE_MS = 60_000;
 let cache: { at: number; promise: Promise<DirectoryStudent[]> } | null = null;
@@ -41,10 +33,8 @@ onSessionReset(() => {
 });
 
 export function fetchStudentDirectory(): Promise<DirectoryStudent[]> {
-  if (!isApiConfigured) return Promise.resolve([]);
   if (!cache || Date.now() - cache.at > CACHE_MS) {
-    // 개발용 로컬 서버는 scope 를 모른다
-    const promise = apiGet<DirectoryStudent[]>(isDevSession ? '/api/students' : '/api/students?scope=observation');
+    const promise = apiGet<DirectoryStudent[]>('/api/students?scope=observation');
     cache = { at: Date.now(), promise };
     promise.catch(() => {
       if (cache?.promise === promise) cache = null;
@@ -63,17 +53,14 @@ export function parseStudentReference(ref: string | null | undefined) {
 
 /** 서버가 준 학년·반·번호를 먼저 쓰고, 없으면 학번을 풀어 본다. */
 function placementOf(s: DirectoryStudent) {
-  const classNo = s.class_no ?? s.classroom;
-  const number = s.student_no ?? s.number;
-  if (s.grade && classNo && number) return { grade: s.grade, classNo, number };
+  if (s.grade && s.class_no && s.student_no) return { grade: s.grade, classNo: s.class_no, number: s.student_no };
   return parseStudentReference(s.reference);
 }
 
-/** 학생 사진 경로. 사진이 없으면 null. 개발용 로컬 서버는 학생마다 하나인 /photo 경로를 쓴다. */
+/** 학생 사진 경로. 사진이 없으면 null. */
 export function photoPathOf(s: DirectoryStudent): string | null {
   const id = encodeURIComponent(s.id);
-  if (s.photo_id) return `/api/students/${id}/photos/${encodeURIComponent(s.photo_id)}`;
-  return isDevSession ? `/api/students/${id}/photo` : null;
+  return s.photo_id ? `/api/students/${id}/photos/${encodeURIComponent(s.photo_id)}` : null;
 }
 
 /** 학생 id 로 사진 경로를 찾는다. 학생 목록(1분 캐시)에서 찾으므로 화면마다 따로 부르지 않는다. */
@@ -121,22 +108,17 @@ function isLight(hex: string) {
 }
 
 export async function fetchGrades(): Promise<Grade[]> {
-  if (!isApiConfigured) return MOCK_GRADES;
   const [settings, students] = await Promise.all([fetchGradeSettings(), directoryByClass()]);
   const grades = new Set([...settings.keys(), ...students.map((s) => s.grade)]);
   return [...grades].sort((a, b) => a - b).map((g) => gradeOf(g, settings.get(g)));
 }
 
 export async function fetchClasses(grade: number): Promise<ClassRoom[]> {
-  if (!isApiConfigured) {
-    return Array.from({ length: 6 }, (_, i) => ({ grade, classNo: i + 1, department: '[학과명]' }));
-  }
   const classes = new Set((await directoryByClass()).filter((s) => s.grade === grade).map((s) => s.classNo));
   return [...classes].sort((a, b) => a - b).map((classNo) => ({ grade, classNo, department: '' }));
 }
 
 export async function fetchClassRoster(grade: number, classNo: number): Promise<ClassRoster> {
-  if (!isApiConfigured) return mockRoster(grade, classNo);
   const [settings, all] = await Promise.all([fetchGradeSettings(), directoryByClass()]);
   const students: Student[] = all
     .filter((s) => s.grade === grade && s.classNo === classNo)
@@ -147,7 +129,6 @@ export async function fetchClassRoster(grade: number, classNo: number): Promise<
 
 /** 학년 체육복 색. 검색 결과처럼 학년만 아는 곳에서 쓴다. */
 export async function fetchGradeColor(grade: number): Promise<string> {
-  if (!isApiConfigured) return gradeOf(grade).color;
   return gradeOf(grade, (await fetchGradeSettings()).get(grade)).color;
 }
 
@@ -163,19 +144,7 @@ export type StudentHit = { id: string; name: string; grade: number; classNo: num
 export async function searchStudents(query: string): Promise<StudentHit[]> {
   const q = query.replace(/\s+/g, '');
   if (!q) return [];
-  const all: StudentHit[] = isApiConfigured
-    ? await directoryByClass()
-    : MOCK_GRADES.flatMap((g) =>
-        Array.from({ length: 6 }, (_, c) =>
-          mockRoster(g.grade, c + 1).students.map((st) => ({
-            id: st.id,
-            name: st.name,
-            grade: g.grade,
-            classNo: c + 1,
-            number: st.number,
-          })),
-        ).flat(),
-      );
+  const all: StudentHit[] = await directoryByClass();
   const byNumber = /^\d+$/.test(q);
   const pad = (n: number) => String(n).padStart(2, '0');
   return all
@@ -194,26 +163,4 @@ const DEFAULT_GRADE_COLORS: Grade[] = [
 
 function fallbackGrade(grade: number): Grade {
   return { grade, admissionYear: new Date().getFullYear() - grade + 1, colorName: '', color: '#167A65', onColor: 'light' };
-}
-
-// ---- 시연용 데이터 ----
-
-const MOCK_GRADES = DEFAULT_GRADE_COLORS;
-
-const SURNAMES = ['김', '이', '박', '최', '정', '강', '조', '윤'];
-
-function mockRoster(grade: number, classNo: number): ClassRoster {
-  const gradeColor = MOCK_GRADES.find((g) => g.grade === grade)?.color ?? '#167A65';
-  return {
-    grade,
-    classNo,
-    department: '[학과명]',
-    gradeColor,
-    students: Array.from({ length: 24 }, (_, i) => ({
-      id: `${grade}-${classNo}-${i + 1}`,
-      number: i + 1,
-      name: `${SURNAMES[i % SURNAMES.length]}○○`,
-      photoPath: null,
-    })),
-  };
 }

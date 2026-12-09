@@ -29,7 +29,6 @@ import {
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
-import { MY_CLASSES } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
 import { fetchMeetingUnreadCount } from '@/features/meetings/notifications';
@@ -45,10 +44,8 @@ import { openRecord } from '@/features/record/openRecord';
 import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getDuties } from '@/constants/duties';
-import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
-import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 
 const GUTTER = 20;
@@ -60,17 +57,13 @@ const FIND_DESC = STUDENT_PHOTOS_AVAILABLE ? '이름을 몰라도 체육복 색�
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
   const { loginId, me } = useAuth();
-  // 서버 모드에서 아이디를 다시 읽는 동안은 시연용 자리 표시 이름을 보이지 않는다
-  const staffName = loginId ?? (isApiConfigured ? '' : STAFF_NAME);
+  // 새로고침 뒤 아이디는 AuthProvider 가 서버 세션에서 다시 채운다
+  const staffName = loginId ?? '';
   // 겸직이면 직무를 모두 보여 준다. 서버가 내려 준 유효한 직무만 쓴다
   const dutyNames = me ? getDuties(me.duty_codes).map((d) => d.name).join(', ') : '';
-  // 담임 반 바로가기는 서버의 유효한 HOMEROOM 배정(학년·반)이 있을 때만. 시연 모드는 시연용 반을 쓴다
+  // 담임 반 바로가기는 서버의 유효한 HOMEROOM 배정(학년·반)이 있을 때만
   const homeroom = homeroomOf(me);
-  const myClasses: readonly string[] = isApiConfigured
-    ? homeroom
-      ? [`${homeroom.grade}학년 ${homeroom.classNo}반`]
-      : []
-    : MY_CLASSES;
+  const myClasses: readonly string[] = homeroom ? [`${homeroom.grade}학년 ${homeroom.classNo}반`] : [];
 
   // 내 기록에서 최근 학생을 고른다. 기록하고 홈으로 돌아올 때마다 새로 불러온다.
   const mine = useAsync('my-observations', () => fetchMyObservations(), () => '');
@@ -148,7 +141,7 @@ export default function HomeScreen() {
           </Pressable>
 
           {myClasses.length > 0 && (
-            <Section title={isApiConfigured ? '내 반' : '내 수업 반'}>
+            <Section title="내 반">
               <View style={styles.chips}>
                 {myClasses.map((c) => (
                   <Pressable

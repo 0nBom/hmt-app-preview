@@ -3,7 +3,7 @@
  * 그 학생의 사례회의 목록을 최신순으로 준다. 확정(FINALIZED)된 회의에는 지원 수준과 확정 시각이 있다.
  * 기록 열람 권한(상담 직무, 담임, 개별 배정)이 있어야 볼 수 있다.
  */
-import { apiGet, isApiConfigured } from '@/lib/api/client';
+import { apiGet } from '@/lib/api/client';
 
 export type SupportLevel = 'NONE' | 'UNIVERSAL' | 'MONITOR' | 'TARGETED' | 'INTENSIVE';
 
@@ -16,7 +16,6 @@ export type StudentProgress = {
 };
 
 export async function fetchStudentProgress(studentId: string): Promise<StudentProgress[]> {
-  if (!isApiConfigured) return [];
   return apiGet<StudentProgress[]>(`/api/students/${encodeURIComponent(studentId)}/progress`);
 }
 

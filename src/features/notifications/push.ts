@@ -122,7 +122,7 @@ export function usePushRegistration() {
 }
 
 /**
- * 탭 화면에서 부른다. 로그인(서버 모드)이나 잠금 해제(시연 모드) 뒤에만 탭에 들어오므로
+ * 탭 화면에서 부른다. 로그인을 마친 뒤에만 탭에 들어오므로
  * 여기서부터 알림을 바로 열고, 그 전에 누른 알림이 있으면 홈 위에 연다.
  * 로그아웃 등으로 탭을 벗어나면 다시 기다리는 상태로 돌린다.
  */
@@ -212,7 +212,7 @@ function open(response: Notifications.NotificationResponse) {
   const href = hrefForNotification(response.notification.request.content.data);
   if (!href) return;
   if (isUnlocked()) router.push(href);
-  else setPendingHref(href); // 잠금 해제 후 unlock 화면이 연다
+  else setPendingHref(href); // 로그인을 마치고 탭 화면에 들어오면 연다
 }
 
 /**

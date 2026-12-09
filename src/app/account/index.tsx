@@ -12,7 +12,6 @@ import { homeroomOf, logout } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { fetchMyStaffAccess, recordScopeLabel, roleLabel } from '@/features/auth/staffAccess';
 import { deletePushToken, fetchPushStatus } from '@/features/notifications/api';
-import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 
 /** 내 계정: 아이디, 직무, 내 권한, 앱 알림 등록 상태, 비밀번호 바꾸기, 위기 알림 연락처, 로그아웃 */
@@ -20,7 +19,7 @@ export default function AccountScreen() {
   const { loginId, setLoginId, me } = useAuth();
   const [leaving, setLeaving] = useState(false);
   // 새로고침 뒤 아이디는 AuthProvider 가 서버 세션에서 다시 채운다
-  const shownId = loginId ?? (isApiConfigured ? '' : '시연 계정');
+  const shownId = loginId ?? '';
   // 서버가 내려 준 유효한 직무(겸직이면 모두)와 담임 반
   const homeroom = homeroomOf(me);
   const duties = me ? getDuties(me.duty_codes).map((d) => d.name) : [];
@@ -31,7 +30,7 @@ export default function AccountScreen() {
     // 세션이 살아 있을 때 이 기기의 푸시 토큰부터 지운다. 실패해도 로그아웃은 계속한다.
     await deletePushToken().catch(() => undefined);
     try {
-      if (isApiConfigured) await logout();
+      await logout();
     } catch {
       // 서버 세션이 이미 끝났어도 앱에서는 로그아웃한다
     }
@@ -69,15 +68,6 @@ export default function AccountScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/account/password')}
-            style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}
-          >
-            <Text style={styles.rowLabel}>비밀번호 바꾸기</Text>
-            <ChevronRightIcon />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
             onPress={() => router.push('/account/crisis-contact')}
             style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}
           >
@@ -101,7 +91,7 @@ export default function AccountScreen() {
 
 /** 서버가 계산한 내 권한 (GET /api/me/staff-access) */
 function AccessCard() {
-  const access = useAsync(isApiConfigured ? 'staff-access' : null, fetchMyStaffAccess, () => '');
+  const access = useAsync('staff-access', fetchMyStaffAccess, () => '');
   if (access.state !== 'ready' || !access.data) return null;
   const a = access.data;
   const rows: [string, string][] = [
@@ -126,7 +116,7 @@ function AccessCard() {
 
 /** 이 계정에 앱 알림 토큰이 서버에 등록돼 있는지 (GET /api/me/push-subscription) */
 function PushCard() {
-  const status = useAsync(isApiConfigured ? 'push-status' : null, fetchPushStatus, () => '');
+  const status = useAsync('push-status', fetchPushStatus, () => '');
   if (status.state === 'idle' || status.state === 'loading') return null;
   let value: string;
   if (status.state === 'error') value = '확인하지 못했어요';
