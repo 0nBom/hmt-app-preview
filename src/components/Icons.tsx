@@ -33,6 +33,20 @@ export function HomeIcon({ size = 14, color = '#2F6A5B' }: IconProps) {
   );
 }
 
+export function FingerprintIcon({ size = 40, color = '#1B7A64' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round">
+      <Path d="M9.5 11.5a8 8 0 0113 0" />
+      <Path d="M8.2 17.5a8 8 0 01.6-4" />
+      <Path d="M11.5 22.5c-1-1.6-1.5-3.4-1.5-5.5a6 6 0 0112 0v1" />
+      <Path d="M16 17v1.5c0 2.2.8 4.2 2.2 5.6" />
+      <Path d="M13 17a3 3 0 016 0v1.5c0 1.6.5 3 1.4 4.2" />
+      <Path d="M22 21.2c.2 1 .5 1.8 1 2.6" />
+      <Path d="M13.2 21.6c.4 1.2 1 2.3 1.8 3.2" />
+    </Svg>
+  );
+}
+
 /** 얼굴 보고 찾기: 네 칸 중 하나가 + */
 export function FaceFindIcon({ size = 22, color = '#1B7A64' }: IconProps) {
   return (

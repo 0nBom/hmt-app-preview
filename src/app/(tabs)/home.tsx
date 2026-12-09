@@ -23,15 +23,13 @@ import {
   ChevronRightIcon,
   ClockIcon,
   FaceFindIcon,
-  PhoneIcon,
   SearchIcon,
   UserIcon,
 } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import { fetchCrisisContact } from '@/features/crisis/api';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
-import { MY_CLASSES, STAFF_NAME } from '@/features/home/data';
+import { MY_CLASSES } from '@/features/home/data';
 import { recentStudents } from '@/features/home/recentStudents';
 import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
 import { fetchMeetingUnreadCount } from '@/features/meetings/notifications';
@@ -47,11 +45,11 @@ import { openRecord } from '@/features/record/openRecord';
 import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getDuties } from '@/constants/duties';
+import { STAFF_NAME } from '@/features/onboarding/OnboardingContext';
 import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
 import { isApiConfigured } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
-import { useTabBarSpace } from '@/lib/useTabBarSpace';
 
 const GUTTER = 20;
 
@@ -61,7 +59,6 @@ const FIND_DESC = STUDENT_PHOTOS_AVAILABLE ? '이름을 몰라도 체육복 색�
 
 /** 홈: 학생 찾기 · 위기 신호 알리기 · 최근 기록 */
 export default function HomeScreen() {
-  const tabBarSpace = useTabBarSpace();
   const { loginId, me } = useAuth();
   // 서버 모드에서 아이디를 다시 읽는 동안은 시연용 자리 표시 이름을 보이지 않는다
   const staffName = loginId ?? (isApiConfigured ? '' : STAFF_NAME);
@@ -95,18 +92,13 @@ export default function HomeScreen() {
       <View style={styles.frame}>
         <AppHeader />
         <SavedNotice />
-        <ScrollView
-          // iOS 탭바가 화면 위에 떠 있어 마지막 내용이 가리지 않게 그만큼 띄운다
-          contentContainerStyle={[styles.body, { paddingBottom: 32 + tabBarSpace }]}
-          keyboardShouldPersistTaps="handled"
-        >
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text style={styles.greeting}>{staffName ? `${staffName} 선생님` : ' '}</Text>
           {dutyNames ? <Text style={styles.duties}>{dutyNames}</Text> : null}
           <Text style={styles.title} accessibilityRole="header">
             오늘 마음에 걸린 학생이 있나요?
           </Text>
 
-          <CrisisContactCard />
           <PushOffCard />
           <InboxCard />
           <MeetingAlertsCard />
@@ -336,64 +328,6 @@ function MeetingAlertsCard() {
 }
 
 /**
- * 위기 알림 연락처를 아직 등록하지 않은 담당자에게 홈 맨 위에서 먼저 등록을 안내한다.
- * 직무는 관리자가 계정을 발급할 때 정한다. 위기 알림 직무(학교의 위기 알림 대상 설정 기준)가 없는 계정은
- * 서버가 조회를 FORBIDDEN 으로 막으므로, 오류가 나면 카드를 숨긴다. 등록하고 돌아오면 다시 확인해 사라진다.
- * 등록은 선택이라 "나중에"로 닫을 수 있다. 닫으면 앱을 다시 켤 때까지 보이지 않는다.
- */
-let contactCardDismissed = false;
-
-function CrisisContactCard() {
-  const [dismissed, setDismissed] = useState(contactCardDismissed);
-  const contact = useAsync('crisis-contact:home', fetchCrisisContact, () => '');
-  const { reload } = contact;
-  const firstFocus = useRef(true);
-  useFocusEffect(
-    useCallback(() => {
-      if (firstFocus.current) {
-        firstFocus.current = false;
-        return;
-      }
-      reload();
-    }, [reload]),
-  );
-
-  if (dismissed || contact.state !== 'ready' || contact.data.registered) return null;
-  const dismiss = () => {
-    contactCardDismissed = true;
-    setDismissed(true);
-  };
-  return (
-    <View style={[styles.inbox, styles.contact]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="위기 알림 연락처 등록하기. 선택 사항이에요. 알림을 10분 안에 확인하지 못하면 문자로 알려드려요"
-        onPress={() => router.push('/account/crisis-contact')}
-        style={({ pressed }) => [styles.contactMain, pressed && styles.pressedFade]}
-      >
-        <View style={[styles.inboxIcon, styles.contactIcon]}>
-          <PhoneIcon size={18} color="#fff" />
-        </View>
-        <View style={styles.flex}>
-          <Text style={[styles.inboxLabel, styles.contactLabel]}>위기 알림 연락처 등록 (선택)</Text>
-          <Text style={styles.contactDesc}>알림을 10분 안에 확인하지 못하면 문자로 알려드려요</Text>
-        </View>
-        <Text style={styles.contactAction}>등록</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="연락처 등록 나중에 하기"
-        hitSlop={8}
-        onPress={dismiss}
-        style={({ pressed }) => pressed && styles.pressedFade}
-      >
-        <Text style={styles.contactLater}>나중에</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-/**
  * 알림 권한이 꺼져 있으면 위기 알림을 놓칠 수 있어 설정으로 안내한다.
  * 한 번도 묻지 않은 상태(undetermined)는 탭 레이아웃의 등록 과정이 직접 묻는다.
  */
@@ -560,13 +494,6 @@ const styles = StyleSheet.create({
   meetingAlertIcon: { backgroundColor: colors.blue },
   meetingAlertLabel: { flex: 0, fontWeight: '700', color: colors.blueInk },
   meetingAlertSub: { fontSize: 12.5, color: colors.blueInk, marginTop: 2 },
-  contact: { backgroundColor: colors.orangeSoft, borderColor: colors.orangeSoft },
-  contactIcon: { backgroundColor: colors.orangeInk },
-  contactLabel: { flex: 0, fontWeight: '700', color: colors.orangeInk },
-  contactDesc: { fontSize: 12.5, color: colors.orangeInk, marginTop: 2 },
-  contactMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  contactAction: { fontSize: 13, fontWeight: '700', color: colors.orangeInk },
-  contactLater: { fontSize: 12.5, color: colors.ink3 },
   pushOffLabel: { flex: 0 },
   pushOffDesc: { fontSize: 12.5, color: colors.crisis, marginTop: 2 },
   pushOffAction: { fontSize: 13, fontWeight: '700', color: colors.crisis },

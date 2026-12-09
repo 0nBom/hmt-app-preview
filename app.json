@@ -11,10 +11,7 @@
       "bundleIdentifier": "kr.onbom.hmt",
       "associatedDomains": [
         "applinks:app.hmt.kro.kr"
-      ],
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+      ]
     },
     "android": {
       "package": "kr.onbom.hmt",

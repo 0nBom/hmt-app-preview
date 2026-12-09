@@ -100,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fetchSession().then(
         (s) => {
           if (!isSessionActive()) return;
-          // 오래 쉬어 재인증이 필요하면(REAUTH_REQUIRED 등) 로그인 화면이 세션을 보고 다음 단계로 이어간다
+          // 오래 쉬어 재인증이 필요하면(REAUTH_REQUIRED 등) 로그인 화면이 세션을 보고 패스키 단계로 이어간다
           if (s.next !== 'READY') router.replace('/login');
           else loadMe();
         },

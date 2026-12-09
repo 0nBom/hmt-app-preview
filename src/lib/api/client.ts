@@ -24,7 +24,7 @@ export const isApiConfigured = !!API_URL;
  * 개발 전용 가짜 세션 모드 (EXPO_PUBLIC_DEV_SESSION=1, 개발 빌드에서만).
  * hmt-web-preview 와 같은 로컬 서버(hmt-local-backend, HMT_LOCAL_DEV_SESSION=1)에
  * 학교 코드·학년도로 세션을 만들어, 웹에서 올린 명렬표의 학생을 앱에서도 본다.
- * 그 서버에는 아이디·비밀번호·기기 키·CSRF 가 없다. 운영 빌드에서는 항상 꺼진다.
+ * 그 서버에는 아이디·비밀번호·패스키·CSRF 가 없다. 운영 빌드에서는 항상 꺼진다.
  */
 export const isDevSession = __DEV__ && isApiConfigured && process.env.EXPO_PUBLIC_DEV_SESSION === '1';
 

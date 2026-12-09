@@ -17,7 +17,7 @@ import {
 /**
  * 앱 기기 키 (hmt-backend docs/device-registration.md, protocol hmt-device-key-v1)
  *
- * 교사 등 일반 교직원은 아이디·비밀번호 뒤에 기기 키 확인을 거쳐야 업무 API 를 쓴다.
+ * 교사 등 일반 교직원은 패스키 뒤에 기기 키 확인을 거쳐야 업무 API 를 쓴다.
  * - 처음(next=REGISTER_APP_DEVICE): 키를 만들고 공개키를 등록한 뒤 서명한다.
  * - 다음부터(next=VERIFY_APP_DEVICE): 같은 키로 서명만 한다. 로그인마다 새 키를 만들지 않는다.
  * 키는 Secure Enclave / AndroidKeyStore 에만 있고, 비밀키는 서버로 가지 않는다.
