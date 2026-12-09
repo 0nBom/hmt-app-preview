@@ -366,7 +366,7 @@ export function newRequestId(): string {
 const MESSAGES: Record<string, string> = {
   AUTHENTICATION_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
   PRIMARY_AUTH_REQUIRED: '로그인이 필요해요. 다시 로그인해주세요.',
-  MFA_REQUIRED: '패스키 인증이 필요해요. 다시 로그인해주세요.',
+  MFA_REQUIRED: '2차 인증이 필요해요. 다시 로그인해주세요.',
   APP_DEVICE_REQUIRED: '등록된 앱 기기에서만 기록할 수 있어요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 기록할 수 있어요.',
   FORBIDDEN: '계정 승인 전이라 관찰 기록을 남길 수 없어요.',

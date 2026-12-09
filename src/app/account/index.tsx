@@ -69,15 +69,6 @@ export default function AccountScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/account/password')}
-            style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}
-          >
-            <Text style={styles.rowLabel}>비밀번호 바꾸기</Text>
-            <ChevronRightIcon />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
             onPress={() => router.push('/account/crisis-contact')}
             style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}
           >
