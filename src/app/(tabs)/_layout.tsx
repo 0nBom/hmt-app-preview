@@ -9,7 +9,7 @@ import { useOpenPendingNotification, usePushRegistration } from '@/features/noti
  * 웹 미리보기는 `_layout.web.tsx`의 JS 탭바를 사용한다.
  */
 export default function TabsLayout() {
-  // 로그인·잠금 해제 뒤 화면이라 여기서 푸시 토큰을 등록하고, 기다리던 알림을 연다
+  // 로그인 뒤 화면이라 여기서 푸시 토큰을 등록하고, 기다리던 알림을 연다
   usePushRegistration();
   useOpenPendingNotification();
   return (
