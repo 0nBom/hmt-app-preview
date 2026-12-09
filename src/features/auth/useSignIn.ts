@@ -220,6 +220,11 @@ export function useSignIn(initialCode?: string) {
     const first = await firstStep();
     if (!alive.current) return;
     setStartStep(first);
+    // 시연 모드(서버 주소 없음)는 확인할 세션이 없으니 바로 로그인 첫 화면을 보여준다
+    if (!isApiConfigured) {
+      setStep(first);
+      return;
+    }
     try {
       const s = await fetchSession();
       if (alive.current) void run(() => follow(s));
