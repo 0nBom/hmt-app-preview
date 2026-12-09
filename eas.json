@@ -18,6 +18,13 @@
     "production": {
       "autoIncrement": true,
       "channel": "production"
+    },
+    "onestore": {
+      "extends": "production",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
