@@ -158,7 +158,6 @@ export default function LoginScreen() {
           {noticeBox}
           <TextField
             label="아이디"
-            placeholder="teacher.example"
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="username"

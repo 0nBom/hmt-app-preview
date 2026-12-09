@@ -127,10 +127,11 @@ export function useSignIn(initialCode?: string) {
   const signIn = (loginId: string, password: string) =>
     run(async () => {
       setNotice(null);
-      // 시연 모드: 서버가 없으니 형식만 맞으면 통과시키고 패스키 없이 직무 신청부터 보여준다
+      // 시연 모드: 서버가 없으니 형식만 맞으면 통과시키고 패스키 없이 잠금 해제로 보낸다.
+      // 직무는 관리자가 계정을 발급할 때 정하므로 앱에서 고르지 않는다.
       if (!isApiConfigured) {
         setLoginId(loginId.trim());
-        router.replace('/onboarding/role');
+        router.replace('/unlock');
         return;
       }
       await login(loginId, password);
