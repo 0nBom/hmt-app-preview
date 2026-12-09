@@ -21,7 +21,6 @@ src/
     onboarding/role.tsx   # 1/3 직무 신청
     onboarding/contact.tsx# 2/3 위기 알림 연락처
     onboarding/pending.tsx# 3/3 승인 대기
-    unlock.tsx            # 앱 잠금 해제
   components/             # 공통 UI (Button, Screen, TextField …)
   constants/              # 테마 색상, 직무 목록
   features/onboarding/    # 온보딩 상태(Context)와 전용 컴포넌트
