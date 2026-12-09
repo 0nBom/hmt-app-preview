@@ -6,7 +6,11 @@
   "framework": null,
   "rewrites": [
     {
-      "source": "/:path*",
+      "source": "/api/:path*",
+      "destination": "/api/proxy?__hmt_path=:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/"
     }
   ]
