@@ -1,8 +1,11 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, SvgXml } from 'react-native-svg';
 
 import { colors } from '@/constants/theme';
+import { useMySchoolLogo, type SchoolLogo } from '@/features/auth/schoolLogo';
 import { UserIcon } from './Icons';
 import { Logo } from './Logo';
 
@@ -17,9 +20,14 @@ export function AppHeader() {
 }
 
 const SIZE = 44;
+const LOGO_SIZE = 34;
 
-// TODO: 학교 엠블럼 이미지 에셋을 받으면 Image 로 교체
+/** 내 프로필: 내 학교 교표(웹과 같은 이미지). 교표가 없거나 못 그리면 기본 사람 아이콘 */
 function ProfileBadge() {
+  const logo = useMySchoolLogo();
+  const [broken, setBroken] = useState<SchoolLogo | null>(null);
+  const shown = logo && logo !== broken ? logo : null;
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -28,11 +36,28 @@ function ProfileBadge() {
       onPress={() => router.push('/account')}
       style={({ pressed }) => [styles.badge, pressed && styles.pressed]}
     >
-      <Svg width={SIZE} height={SIZE} viewBox="0 0 44 44" style={StyleSheet.absoluteFill}>
-        <Circle cx={22} cy={22} r={20.5} fill="#fff" stroke={colors.emblem} strokeWidth={3} />
-        <Circle cx={22} cy={22} r={16} fill="none" stroke={colors.emblem} strokeWidth={0.8} strokeDasharray="1.5 1.5" />
-      </Svg>
-      <UserIcon size={20} color={colors.emblem} />
+      {shown ? (
+        <View style={styles.logoFrame}>
+          {'svg' in shown ? (
+            <SvgXml xml={shown.svg} width={LOGO_SIZE} height={LOGO_SIZE} onError={() => setBroken(shown)} />
+          ) : (
+            <Image
+              source={{ uri: shown.uri }}
+              style={styles.logo}
+              contentFit="contain"
+              onError={() => setBroken(shown)}
+            />
+          )}
+        </View>
+      ) : (
+        <>
+          <Svg width={SIZE} height={SIZE} viewBox="0 0 44 44" style={StyleSheet.absoluteFill}>
+            <Circle cx={22} cy={22} r={20.5} fill="#fff" stroke={colors.emblem} strokeWidth={3} />
+            <Circle cx={22} cy={22} r={16} fill="none" stroke={colors.emblem} strokeWidth={0.8} strokeDasharray="1.5 1.5" />
+          </Svg>
+          <UserIcon size={20} color={colors.emblem} />
+        </>
+      )}
       <View style={styles.dot} />
     </Pressable>
   );
@@ -51,6 +76,18 @@ const styles = StyleSheet.create({
   },
   badge: { width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
+  logoFrame: {
+    width: SIZE,
+    height: SIZE,
+    borderRadius: SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  logo: { width: LOGO_SIZE, height: LOGO_SIZE },
   dot: {
     position: 'absolute',
     right: 0,

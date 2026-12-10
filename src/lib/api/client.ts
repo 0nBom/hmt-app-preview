@@ -89,13 +89,31 @@ export async function apiGet<T>(path: string): Promise<T> {
 export async function apiGetDataUri(path: string): Promise<string> {
   const res = await send(path, { method: 'GET' });
   if (!res.ok) return parse<never>(path, res);
-  const blob = await res.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new ApiError('DECODE_FAILED', res.status));
-    reader.readAsDataURL(blob);
-  });
+  return toDataUri(res);
+}
+
+function toDataUri(res: Response): Promise<string> {
+  return res.blob().then(
+    (blob) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new ApiError('DECODE_FAILED', res.status));
+        reader.readAsDataURL(blob);
+      }),
+  );
+}
+
+/**
+ * 이미지를 받아 그릴 수 있는 형태로 돌려준다. SVG 는 Image 로 그릴 수 없어 XML 글자로, 나머지는 data: URI 로 준다.
+ * 쿠키·메모리 처리는 apiGetDataUri 와 같다.
+ */
+export async function apiGetImage(path: string): Promise<{ svg: string } | { uri: string }> {
+  const res = await send(path, { method: 'GET' });
+  if (!res.ok) return parse<never>(path, res);
+  const type = res.headers.get('content-type') ?? '';
+  if (type.includes('image/svg')) return { svg: await res.text() };
+  return { uri: await toDataUri(res) };
 }
 
 type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
