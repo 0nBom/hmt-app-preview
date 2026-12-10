@@ -79,6 +79,12 @@
         "projectId": "c5d3a34a-6cb4-45e6-b36b-8fe4db2acab7"
       }
     },
-    "owner": "onbomhmts-team"
+    "owner": "onbomhmts-team",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c5d3a34a-6cb4-45e6-b36b-8fe4db2acab7"
+    }
   }
 }
