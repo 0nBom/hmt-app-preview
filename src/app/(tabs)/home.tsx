@@ -30,7 +30,7 @@ import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { fetchReceivedAlerts, fetchUnreadCount } from '@/features/crisis/received';
 import { recentStudents } from '@/features/home/recentStudents';
-import { fetchMyConvocations, isUpcoming } from '@/features/meetings/api';
+import { fetchConvocationsFrom, splitConvocations } from '@/features/meetings/api';
 import { fetchMeetingUnreadCount } from '@/features/meetings/notifications';
 import { meetingTime } from '@/features/meetings/format';
 import {
@@ -238,7 +238,7 @@ function InboxCard() {
 
 /** 다가오는 회의 소집 바로가기. 참석할 회의가 없으면 보이지 않는다. */
 function MeetingCard() {
-  const list = useAsync('meeting-convocations:home', () => fetchMyConvocations(), () => '');
+  const list = useAsync('meeting-convocations:home', () => fetchConvocationsFrom(), () => '');
   const { reload } = list;
   useReloadOnNotification('meeting_convocation', reload);
   const firstFocus = useRef(true);
@@ -253,9 +253,7 @@ function MeetingCard() {
   );
 
   if (list.state !== 'ready') return null;
-  const upcoming = list.data.convocations
-    .filter((c) => isUpcoming(c))
-    .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+  const { upcoming } = splitConvocations(list.data.convocations);
   if (upcoming.length === 0) return null;
   const label = `다가오는 회의 ${upcoming.length}건`;
   const next = meetingTime(upcoming[0].scheduled_at);

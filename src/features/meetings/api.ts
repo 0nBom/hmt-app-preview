@@ -1,9 +1,9 @@
 /**
- * 회의 소집 (참석자 쪽). 백엔드에 요청한 계약 (아직 서버 미구현):
+ * 회의 소집 (참석자 쪽). 기준: hmt-backend hmt/application/convocations.py app_convocations
  * - GET /api/me/meeting-convocations?limit&before  → { convocations: Convocation[], next_cursor }
  * - GET /api/me/meeting-convocations/{id}          → Convocation
- * 소집은 학교 관리자(교감·담당교사)가 하고, 참석자는 직무로 정한다.
- * 응답 필드는 앱 쪽 제안이다. 서버 계약이 확정되면 맞춘다.
+ * 서버는 일정 오름차순(오래된 회의부터)이고, 이름과 달리 before 커서는 "그보다 나중 일정"을 준다.
+ * 그래서 첫 페이지만 보면 옛 소집에 가려 다가오는 회의가 안 보일 수 있다 → fetchConvocationsFrom 으로 이어 받는다.
  */
 import type { DutyCode } from '@/constants/duties';
 import { ApiError, apiGet } from '@/lib/api/client';
@@ -29,13 +29,40 @@ export type Convocation = {
 
 export type ConvocationPage = { convocations: Convocation[]; next_cursor: string | null };
 
-const PAGE_SIZE = 50;
+/** 서버 상한 */
+const PAGE_SIZE = 100;
+/** 한 번에 이어 받는 최대 페이지 수. 넘으면 next_cursor 로 이어 받는다 */
+const MAX_PAGES = 10;
 
-/** 내가 참석 대상인 소집. 일시 가까운 순 */
+/** 내가 참석 대상인 소집 한 페이지. 일정 오름차순 */
 export function fetchMyConvocations(before?: string): Promise<ConvocationPage> {
   const q = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (before) q.set('before', before);
   return apiGet<ConvocationPage>(`/api/me/meeting-convocations?${q}`);
+}
+
+/**
+ * cursor 부터 끝까지(최대 MAX_PAGES 페이지) 이어 받는다.
+ * 다가오는 회의는 뒤쪽 페이지에 있으므로 홈·목록은 이것을 쓴다. 다 못 받았으면 next_cursor 가 남는다.
+ */
+export async function fetchConvocationsFrom(cursor?: string): Promise<ConvocationPage> {
+  const convocations: Convocation[] = [];
+  let next: string | null = cursor ?? null;
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const page = await fetchMyConvocations(next ?? undefined);
+    convocations.push(...page.convocations);
+    next = page.next_cursor;
+    if (!next) break;
+  }
+  return { convocations, next_cursor: next };
+}
+
+/** 다가오는 회의는 가까운 순, 지난·취소된 회의는 최근 순 */
+export function splitConvocations(items: Convocation[], now = Date.now()) {
+  const at = (c: Convocation) => Date.parse(c.scheduled_at);
+  const upcoming = items.filter((c) => isUpcoming(c, now)).sort((a, b) => at(a) - at(b));
+  const rest = items.filter((c) => !isUpcoming(c, now)).sort((a, b) => at(b) - at(a));
+  return { upcoming, rest };
 }
 
 export function fetchConvocation(id: string): Promise<Convocation> {
