@@ -9,7 +9,7 @@ import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { useStudentNames } from '@/features/crisis/useStudentNames';
 import { fetchConvocation, isUpcoming, meetingErrorMessage } from '@/features/meetings/api';
-import { dutyNames, meetingTime } from '@/features/meetings/format';
+import { attendanceLabel, meetingTime } from '@/features/meetings/format';
 import { useReloadOnNotification } from '@/features/notifications/push';
 import { goBack } from '@/features/students/StudentHeader';
 import { useAsync } from '@/lib/useAsync';
@@ -70,7 +70,7 @@ function Detail({ c, name }: { c: Awaited<ReturnType<typeof fetchConvocation>>; 
       <View style={styles.card}>
         <Field label="일시" value={meetingTime(c.scheduled_at)} strong />
         <Field label="장소" value={c.location} />
-        <Field label="참석" value={dutyNames(c.duty_codes)} />
+        <Field label="참석" value={attendanceLabel(c)} />
       </View>
 
       <View style={styles.card}>

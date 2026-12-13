@@ -18,8 +18,10 @@ export type Convocation = {
   /** ISO 시각 */
   scheduled_at: string;
   location: string;
-  /** 참석 직무 */
+  /** 참석 직무. 지금 서버는 교직원 ID 로 소집하므로 항상 빈 배열이다 */
   duty_codes: DutyCode[];
+  /** 실제 소집 대상 교직원 ID. 이 목록은 내가 들어 있는 소집만 주므로 나도 포함된다 */
+  participant_ids?: string[];
   state: ConvocationState;
   /** 위기 알림에서 소집한 경우 */
   crisis_alert_id: string | null;
