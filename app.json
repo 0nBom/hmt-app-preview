@@ -61,6 +61,7 @@
         "expo-camera",
         {
           "cameraPermission": "웹에 뜬 앱 연결 QR을 읽으려고 카메라를 써요.",
+          "microphonePermission": false,
           "recordAudioAndroid": false
         }
       ]
