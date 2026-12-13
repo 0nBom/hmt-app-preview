@@ -1,6 +1,6 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef } from 'react';
-import { Alert, Linking, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { Text } from '@/components/Text';
@@ -9,45 +9,40 @@ import { colors, radius } from '@/constants/theme';
 import { parseAppConnectLink } from './appLink';
 
 /**
- * 카메라 권한을 묻는 안내창. 허용하면 OS 권한 창을 띄우고, 허락되면 바로 카메라가 켜진다.
- * 전에 거절해 다시 물을 수 없으면 설정으로 보낸다.
+ * 웹 "앱 연결" QR을 한 번 읽으면 onCode 를 부른다. 같은 QR을 여러 번 읽어도 한 번만 넘긴다.
+ *
+ * 카메라 권한은 앱이 따로 안내창을 띄우지 않고 OS 권한 창으로 바로 묻는다(App Store 지침 5.1.1(iv)).
+ * 다시 물을 수 없을 때만 설정으로 가는 버튼을 보여준다.
  */
-function askCamera(canAskAgain: boolean, request: () => Promise<unknown>) {
-  if (canAskAgain) {
-    Alert.alert('카메라를 쓸게요', '웹에 뜬 QR을 읽으려면 카메라가 필요해요. 사진이나 영상은 저장하지 않아요.', [
-      { text: '나중에', style: 'cancel' },
-      { text: '허용', onPress: () => void request() },
-    ]);
-  } else {
-    Alert.alert('카메라 권한이 꺼져 있어요', '설정에서 카메라를 허용하면 QR을 읽을 수 있어요.', [
-      { text: '닫기', style: 'cancel' },
-      { text: '설정 열기', onPress: () => void Linking.openSettings() },
-    ]);
-  }
-}
-
-/** 웹 "앱 연결" QR을 한 번 읽으면 onCode 를 부른다. 같은 QR을 여러 번 읽어도 한 번만 넘긴다. */
 export function QrScanner({ onCode, onInvalid }: { onCode: (code: string) => void; onInvalid: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
   const handled = useRef(false);
   const lastInvalid = useRef('');
   const asked = useRef(false);
 
-  // QR 화면에 들어오면 권한이 없을 때 한 번 바로 묻는다
+  // QR 화면에 들어오면 권한이 없을 때 한 번 OS 권한 창을 바로 띄운다
   useEffect(() => {
-    if (!permission || permission.granted || asked.current) return;
+    if (!permission || permission.granted || !permission.canAskAgain || asked.current) return;
     asked.current = true;
-    askCamera(permission.canAskAgain, requestPermission);
+    void requestPermission();
   }, [permission, requestPermission]);
 
   if (!permission) return <View style={styles.box} />;
 
-  // "나중에"를 눌렀을 때만 보인다
+  // 권한 창에서 거절했을 때만 보인다. 앱은 멈추지 않고 아이디 로그인으로 갈 수 있다.
   if (!permission.granted) {
     return (
       <View style={[styles.box, styles.center]}>
-        <Text style={styles.text}>QR을 읽으려면 카메라 권한이 필요해요.</Text>
-        <Button label="카메라 켜기" onPress={() => askCamera(permission.canAskAgain, requestPermission)} />
+        <Text style={styles.text}>
+          {permission.canAskAgain
+            ? 'QR을 읽으려면 카메라 권한이 필요해요.'
+            : '카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용하면 QR을 읽을 수 있어요.'}
+        </Text>
+        {permission.canAskAgain ? (
+          <Button label="카메라 켜기" onPress={() => void requestPermission()} />
+        ) : (
+          <Button label="설정 열기" onPress={() => void Linking.openSettings()} />
+        )}
       </View>
     );
   }
