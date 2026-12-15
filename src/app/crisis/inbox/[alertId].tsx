@@ -37,8 +37,9 @@ function guidanceFor(code: CrisisCode): string[] {
 
 /** 받은 위기 알림 상세 + 수신 확인 */
 export default function ReceivedAlertScreen() {
-  const { alertId } = useLocalSearchParams<{ alertId: string }>();
-  const loaded = useAsync(`received-alert:${alertId}`, () => fetchReceivedAlert(alertId), (e) =>
+  // page: 수신함 목록에서 열었으면 그 항목이 있던 페이지 커서 (첫 페이지면 ''). 푸시·회의에서 열면 없다
+  const { alertId, page } = useLocalSearchParams<{ alertId: string; page?: string }>();
+  const loaded = useAsync(`received-alert:${alertId}`, () => fetchReceivedAlert(alertId, page), (e) =>
     crisisErrorMessage(e, '알림을 불러오지 못했어요.'),
   );
   const names = useStudentNames(loaded.state === 'ready' ? [loaded.data.student_id] : []);
