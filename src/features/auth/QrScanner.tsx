@@ -27,19 +27,20 @@ export function QrScanner({ onCode, onInvalid }: { onCode: (code: string) => voi
     void requestPermission();
   }, [permission, requestPermission]);
 
-  if (!permission) return <View style={styles.box} />;
+  // 아직 묻기 전이거나 OS 권한 창이 떠 있는 동안에는 빈 칸만 둔다.
+  // 권한 창 뒤에 앱 문구나 버튼이 보이면 사전 안내창으로 보일 수 있다(5.1.1(iv)).
+  if (!permission || permission.status === 'undetermined') return <View style={styles.box} />;
 
-  // 권한 창에서 거절했을 때만 보인다. 앱은 멈추지 않고 아이디 로그인으로 갈 수 있다.
+  // 권한 창에서 거절한 뒤에만 보인다. 앱은 멈추지 않고 아이디 로그인으로 갈 수 있다.
+  // iOS는 거절하면 다시 물을 수 없어서 설정 버튼만 나온다.
   if (!permission.granted) {
     return (
       <View style={[styles.box, styles.center]}>
         <Text style={styles.text}>
-          {permission.canAskAgain
-            ? 'QR을 읽으려면 카메라 권한이 필요해요.'
-            : '카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용하면 QR을 읽을 수 있어요.'}
+          카메라 권한이 꺼져 있어서 QR을 읽을 수 없어요. 아래 아이디로 로그인을 쓰거나, 설정에서 카메라를 켤 수 있어요.
         </Text>
         {permission.canAskAgain ? (
-          <Button label="카메라 켜기" onPress={() => void requestPermission()} />
+          <Button label="권한 다시 묻기" onPress={() => void requestPermission()} />
         ) : (
           <Button label="설정 열기" onPress={() => void Linking.openSettings()} />
         )}
