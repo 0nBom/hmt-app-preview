@@ -3,10 +3,10 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LinkButton } from '@/components/Button';
-import { BellIcon, CheckIcon, PhoneIcon } from '@/components/Icons';
+import { BellIcon, CheckIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
-import { crisisErrorMessage, fetchCrisisAlert, type CrisisRecipient } from '@/features/crisis/api';
+import { crisisErrorMessage, fetchCrisisAlert, RECIPIENTS_LABEL, type CrisisRecipient } from '@/features/crisis/api';
 import { useAsync } from '@/lib/useAsync';
 
 const call = (n: string) => Linking.openURL(`tel:${n}`).catch(() => undefined);
@@ -14,7 +14,10 @@ const call = (n: string) => Linking.openURL(`tel:${n}`).catch(() => undefined);
 /** 알림을 마치면 학생 찾기·위기 신호 화면을 모두 닫고 홈으로 돌아간다 */
 const goHome = () => router.dismissTo('/home');
 
-/** 6. 위기 알림 후 기록자 안내 */
+/**
+ * 6. 위기 알림 후 기록자 안내.
+ * 보낸 사람이 볼 수 있는 학교 업무 연락처 API 가 없어 상담교사 전화 버튼은 두지 않는다.
+ */
 export default function CrisisSentScreen() {
   const { alertId, code, label, name } = useLocalSearchParams<{
     alertId: string;
@@ -47,14 +50,8 @@ export default function CrisisSentScreen() {
   }
 
   const s = status.data;
-  // 최초 앱 푸시가 연동되기 전에는 '전달 성공'으로 표시하지 않는다 (백엔드 문서 규칙)
-  const pushReady = s.initial_notification.status !== 'not_integrated';
-  const phone = s.counselor_phone.number;
-  const minutes = s.reminder.after_minutes;
-  const reminder =
-    s.reminder.escalation === 'not_implemented'
-      ? `${minutes}분 안에 확인이 없으면 문자로 다시 알려요.`
-      : `${minutes}분 안에 확인이 없으면 다시 알리고 차순위 담당자에게도 보내요.`;
+  // 서버는 접수만 알려준다. 담당자의 푸시 수신·확인 여부는 알 수 없으므로 '전달·확인'으로 표시하지 않는다.
+  const noRecipients = s.routing_warning === 'NO_RECIPIENTS';
 
   return (
     <View style={styles.outer}>
@@ -67,7 +64,7 @@ export default function CrisisSentScreen() {
               </View>
               <View style={styles.flex}>
                 <Text style={styles.title} accessibilityRole="header">
-                  {pushReady ? '담당자에게 알렸어요' : '위기 신호를 접수했어요'}
+                  위기 신호를 접수했어요
                 </Text>
                 <Text style={styles.sub}>
                   {[code && label ? `${code} ${label}` : null, name].filter(Boolean).join(' · ')}
@@ -75,7 +72,7 @@ export default function CrisisSentScreen() {
               </View>
             </View>
 
-            {s.routing_warning === 'NO_RECIPIENTS' ? (
+            {noRecipients ? (
               <View style={styles.warn}>
                 <Text style={styles.warnText}>
                   받을 담당자가 아직 설정되지 않았어요. 교감이나 전문상담교사에게 직접 알려주세요.
@@ -86,15 +83,26 @@ export default function CrisisSentScreen() {
             ) : (
               s.recipient_count != null && (
                 <View style={styles.recipient}>
-                  <Text style={styles.recipientName}>학교 설정에 맞는 담당자 {s.recipient_count}명</Text>
+                  <Text style={styles.recipientName}>
+                    {RECIPIENTS_LABEL} {s.recipient_count}명
+                  </Text>
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>확인 전</Text>
+                  </View>
                 </View>
               )
             )}
 
-            {!pushReady && (
-              <Text style={styles.note}>앱 알림은 아직 연결 전이에요. 담당자에게 직접 전화로도 알려주세요.</Text>
+            {!noRecipients && (
+              <>
+                <Text style={styles.note}>
+                  담당자가 알림을 받았는지, 확인했는지는 이 화면에서 알 수 없어요.
+                </Text>
+                <Text style={styles.note}>
+                  {s.escalate_after_minutes}분 안에 아무도 확인하지 않으면 학교 관리자에게도 넘어가요.
+                </Text>
+              </>
             )}
-            <Text style={styles.note}>{reminder}</Text>
           </View>
 
           <View style={styles.guide}>
@@ -129,17 +137,6 @@ export default function CrisisSentScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !phone }}
-            accessibilityHint={phone ? undefined : '업무 전화번호가 아직 등록되지 않았어요'}
-            disabled={!phone}
-            onPress={() => phone && call(phone)}
-            style={({ pressed }) => [styles.callBtn, pressed && styles.callPressed, !phone && styles.callOff]}
-          >
-            <PhoneIcon />
-            <Text style={styles.callLabel}>전문상담교사 전화</Text>
-          </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={goHome}
@@ -233,19 +230,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
-  callBtn: {
-    flex: 1.35,
-    height: 50,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  callPressed: { backgroundColor: colors.primaryPressed },
-  callOff: { backgroundColor: colors.disabled },
-  callLabel: { color: '#fff', fontSize: 14.5, fontWeight: '700' },
   closeBtn: {
     flex: 1,
     height: 50,
