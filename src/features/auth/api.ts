@@ -51,7 +51,13 @@ export function homeroomOf(me: Me | null): { grade: number; classNo: number } | 
 
 export type AppPlatform = 'IOS' | 'ANDROID';
 
-export type AppDevice = { id: string; platform: AppPlatform; verified_at: string };
+export type AppDevice = {
+  id: string;
+  platform: AppPlatform;
+  verified_at: string;
+  /** 비밀번호 없이 기기 서명만으로 로그인할 수 있게 서버가 허용했는지 (생체인증 키로 연결·교체한 기기) */
+  device_login_enabled?: boolean;
+};
 
 /**
  * 기기 키 챌린지 (protocol hmt-device-key-v1). binding_hash(64자리 hex)를 디코딩한 32바이트를
@@ -63,7 +69,7 @@ export type AppDeviceChallenge = {
   binding_hash: string;
   expires_in: number;
   protocol: 'hmt-device-key-v1';
-  purpose: 'REGISTER' | 'AUTHENTICATE';
+  purpose: 'REGISTER' | 'AUTHENTICATE' | 'LOGIN' | 'ROTATE';
 };
 
 export type AppDeviceProof = { challenge_id: string; challenge: string; signature: string };
@@ -182,8 +188,15 @@ export function appHandoffOptions(
   code: string,
   platform: AppPlatform,
   publicKey: string,
+  deviceLoginEnabled = false,
 ): Promise<{ binding_hash: string; expires_at: string }> {
-  return apiPost('/api/auth/app-handoffs/options', { code, platform, public_key: publicKey });
+  // device_login_enabled: 쓸 때마다 생체인증이 필요한 새 키일 때만 true (hmt-backend docs/device-login.md)
+  return apiPost('/api/auth/app-handoffs/options', {
+    code,
+    platform,
+    public_key: publicKey,
+    ...(deviceLoginEnabled && { device_login_enabled: true }),
+  });
 }
 
 /** POST /api/auth/app-handoffs/verify — 서명이 맞으면 QR이 소비되고 앱 세션 쿠키가 생긴다. */
@@ -192,6 +205,39 @@ export function appHandoffVerify(
   signature: string,
 ): Promise<{ state: 'ACTIVE'; next: 'READY' }> {
   return apiPost('/api/auth/app-handoffs/verify', { code, signature });
+}
+
+// ---- 기기 서명 로그인과 키 교체 (hmt-backend docs/device-login.md) ----
+//
+// 웹 QR로 연결한 휴대폰은 생체인증 키로 서명만 해서 비밀번호 없이 로그인한다.
+// 예전에 생체인증 없는 키로 연결한 휴대폰은 앱 로그인 직후(120초 안) 생체인증 키로 한 번 교체한다.
+
+/**
+ * POST /api/auth/device-login/options — 세션 없이 부른다. 계정·기기가 없어도 같은 모양의 200을 준다
+ * (계정이 있는지 알 수 없게). 실패는 verify 에서 INVALID_DEVICE_CHALLENGE 로 난다.
+ */
+export function deviceLoginOptions(loginId: string, platform: AppPlatform): Promise<AppDeviceChallenge> {
+  return apiPost('/api/auth/device-login/options', { login_id: loginId.trim(), platform });
+}
+
+/** POST /api/auth/device-login/verify — 성공하면 새 앱 세션 쿠키. 이전 모바일 세션은 끝나고 웹 세션은 그대로다. */
+export function deviceLoginVerify(proof: AppDeviceProof): Promise<{ state: 'ACTIVE'; next: 'READY' }> {
+  return apiPost('/api/auth/device-login/verify', proof);
+}
+
+/** POST /api/devices/app/key-rotation/options — 앱 로그인 뒤 120초 안. purpose ROTATE 챌린지 */
+export function keyRotationOptions(newPublicKey: string): Promise<AppDeviceChallenge> {
+  return apiPost('/api/devices/app/key-rotation/options', { new_public_key: newPublicKey });
+}
+
+/** POST /api/devices/app/key-rotation/verify — 기존 키와 새 키가 같은 binding_hash 에 각각 서명한다. */
+export function keyRotationVerify(proof: {
+  challenge_id: string;
+  challenge: string;
+  old_signature: string;
+  new_signature: string;
+}): Promise<{ state: 'ACTIVE'; next: 'READY' }> {
+  return apiPost('/api/devices/app/key-rotation/verify', proof);
 }
 
 // ---- 오류 문구 ----
@@ -212,6 +258,14 @@ const MESSAGES: Record<string, string> = {
   INVALID_DEVICE_SIGNATURE: '기기 확인에 실패했어요. 다시 시도해주세요.',
   INVALID_DEVICE_CHALLENGE: '기기 확인 시간이 지났어요. 다시 시도해주세요.',
   DEVICE_KEY_UNAVAILABLE: '이 앱에서는 기기 보안 키를 쓸 수 없어요. 학맞통 개발 빌드나 정식 앱으로 열어주세요.',
+  BIOMETRIC_CANCELLED: '지문·얼굴 인식을 취소했어요.',
+  BIOMETRIC_LOCKOUT: '인식에 여러 번 실패해 잠시 잠겼어요. 휴대폰 잠금을 풀고 다시 시도하거나 아이디와 비밀번호로 로그인해주세요.',
+  BIOMETRIC_UNAVAILABLE: '이 휴대폰에 등록된 지문이나 얼굴이 없어요. 휴대폰 설정에서 등록한 뒤 다시 시도해주세요.',
+  BIOMETRIC_KEY_INVALIDATED:
+    '휴대폰의 지문·얼굴 정보가 바뀌어 이 휴대폰의 로그인 키를 쓸 수 없어요. 학교 관리자에게 기기 초기화를 요청한 뒤 웹 QR로 다시 연결해주세요.',
+  BIOMETRIC_FAILED: '지문·얼굴을 확인하지 못했어요. 다시 시도하거나 아이디와 비밀번호로 로그인해주세요.',
+  BIOMETRIC_UPGRADE_EXPIRED: '로그인한 지 2분이 지나 지금은 바꿀 수 없어요. 다음에 로그인할 때 다시 켜주세요.',
+  DEVICE_LOGIN_FAILED: '지문·얼굴 로그인에 실패했어요. 아이디와 비밀번호로 로그인해주세요.',
   DEVICE_KEY_MISSING: '이 기기에 등록 키가 없어요. 앱을 다시 설치했거나 기기를 바꿨다면 학교 관리자에게 기기 초기화를 요청해주세요.',
   SESSION_CHANGED: '로그인 상태가 바뀌었어요. 처음부터 다시 로그인해주세요.',
   PASSWORD_POLICY: '비밀번호는 15자 이상으로 정해주세요.',

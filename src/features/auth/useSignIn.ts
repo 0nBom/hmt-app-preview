@@ -5,7 +5,18 @@ import { Platform } from 'react-native';
 import { ApiError } from '@/lib/api/client';
 import { authErrorMessage, fetchSession, login, type Session } from './api';
 import { useAuth } from './AuthContext';
-import { connectWithHandoff, hasDeviceKey, registerAppDevice, verifyAppDevice } from './deviceKey';
+import {
+  canUpgradeToBiometric,
+  connectWithHandoff,
+  deviceLoginId,
+  hasDeviceKey,
+  loginWithDeviceKey,
+  registerAppDevice,
+  rememberLoginId,
+  savedLoginId,
+  upgradeToBiometricKey,
+  verifyAppDevice,
+} from './deviceKey';
 
 /**
  * 앱은 패스키를 쓰지 않는다. 패스키는 웹 전용이고, 앱의 2차 인증은 기기 키 서명이다.
@@ -19,8 +30,20 @@ import { connectWithHandoff, hasDeviceKey, registerAppDevice, verifyAppDevice } 
  *                첫 연결이면 기기 등록도 함께 끝난다. 앱(서버 연결)의 첫 화면이다.
  * web-required:  서버가 패스키를 요구함(next=PASSKEY·REGISTER_DEVICE)인데 QR을 읽을 수 없는 곳(웹 미리보기).
  *                휴대폰 앱은 이때 scan 으로 보내 QR로 연결하게 한다.
+ * biometric:     생체인증 키로 연결한 휴대폰. 지문·얼굴만 확인하고 비밀번호 없이 들어간다 (hmt-backend docs/device-login.md).
+ *                취소하면 아이디·비밀번호로 간다.
+ * offer-biometric: 예전(생체인증 없는) 키로 연결한 휴대폰에서 방금 로그인했다. 생체인증 키로 바꿀지 묻는다.
+ *                서버는 로그인 뒤 120초 안에만 키 교체를 받는다.
  */
-export type SignInStep = 'checking' | 'credentials' | 'app-device' | 'device-verify' | 'scan' | 'web-required';
+export type SignInStep =
+  | 'checking'
+  | 'credentials'
+  | 'app-device'
+  | 'device-verify'
+  | 'scan'
+  | 'web-required'
+  | 'biometric'
+  | 'offer-biometric';
 
 /** 서버가 패스키를 요구할 때 갈 곳. 휴대폰은 QR 연결, 웹 미리보기는 안내 화면 */
 const NEEDS_LINK_STEP: SignInStep = Platform.OS === 'web' ? 'web-required' : 'scan';
@@ -35,6 +58,7 @@ export const START_STEP: SignInStep = Platform.OS !== 'web' ? 'scan' : 'credenti
  */
 async function firstStep(): Promise<SignInStep> {
   if (START_STEP !== 'scan') return START_STEP;
+  if (await deviceLoginId()) return 'biometric';
   return (await hasDeviceKey()) ? 'credentials' : 'scan';
 }
 
@@ -47,14 +71,24 @@ export function useSignIn(initialCode?: string) {
   const [notice, setNotice] = useState<string | null>(null);
   /** 로그인 첫 화면. 기기 키를 확인하기 전에는 기본값 */
   const [startStep, setStartStep] = useState<SignInStep>(START_STEP);
+  /** 마지막으로 로그인한 아이디 (아이디 입력칸 미리 채우기) */
+  const [lastLoginId, setLastLoginId] = useState<string | null>(null);
   const alive = useRef(true);
 
-  /** 서버가 알려준 다음 단계로 간다. 기기 단계는 사용자 동작 없이 바로 진행하고 다시 세션을 확인한다. */
-  const follow = async (s: Session): Promise<void> => {
+  /**
+   * 서버가 알려준 다음 단계로 간다. 기기 단계는 사용자 동작 없이 바로 진행하고 다시 세션을 확인한다.
+   * justLoggedIn: 방금 아이디·비밀번호나 QR로 로그인했다(키 교체는 로그인 뒤 120초 안에만 된다).
+   */
+  const follow = async (s: Session, justLoggedIn = false): Promise<void> => {
     setLoginId(s.login_id);
     switch (s.next) {
       case 'READY':
         signedIn();
+        await rememberLoginId(s.login_id).catch(() => {});
+        if (justLoggedIn && (await canUpgradeToBiometric())) {
+          setStep('offer-biometric');
+          return;
+        }
         router.replace('/home');
         return;
       case 'PASSKEY':
@@ -64,11 +98,11 @@ export function useSignIn(initialCode?: string) {
       case 'REGISTER_APP_DEVICE':
         setStep('app-device');
         await registerAppDevice();
-        return follow(await fetchSession());
+        return follow(await fetchSession(), justLoggedIn);
       case 'VERIFY_APP_DEVICE':
         setStep('device-verify');
         await verifyAppDevice();
-        return follow(await fetchSession());
+        return follow(await fetchSession(), justLoggedIn);
     }
   };
 
@@ -108,8 +142,55 @@ export function useSignIn(initialCode?: string) {
     run(async () => {
       setNotice(null);
       await login(loginId, password);
+      await follow(await fetchSession(), true);
+    });
+
+  /**
+   * 지문·얼굴로 로그인 (비밀번호 없음). 취소하면 아이디·비밀번호 화면으로 간다.
+   * 서버가 거절하면(INVALID_DEVICE_CHALLENGE: 계정·기기 상태는 알려주지 않는다) 아이디·비밀번호로 안내한다.
+   */
+  const signInWithBiometric = () =>
+    run(async () => {
+      setNotice(null);
+      try {
+        await loginWithDeviceKey();
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_CANCELLED') {
+          setStep('credentials');
+          return;
+        }
+        if (e instanceof ApiError && ['INVALID_DEVICE_CHALLENGE', 'DEVICE_LOGIN_FAILED'].includes(e.code)) {
+          setStep('credentials');
+          throw new ApiError('DEVICE_LOGIN_FAILED', e.status);
+        }
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_KEY_INVALIDATED') setStep('scan');
+        throw e;
+      }
       await follow(await fetchSession());
     });
+
+  /** offer-biometric: 생체인증 키로 바꾸고 홈으로 간다. 로그인한 지 오래돼 서버가 거절하면 다음 로그인 때 다시 묻는다. */
+  const enableBiometric = () =>
+    run(async () => {
+      try {
+        await upgradeToBiometricKey();
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_CANCELLED') return;
+        // 키 교체 API 가 아직 없는 서버(기기 로그인 배포 전)면 조용히 넘어가고 다음 로그인 때 다시 묻는다
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+          router.replace('/home');
+          return;
+        }
+        if (e instanceof ApiError && e.code === 'FRESH_MFA_REQUIRED') {
+          throw new ApiError('BIOMETRIC_UPGRADE_EXPIRED', e.status);
+        }
+        throw e;
+      }
+      router.replace('/home');
+    });
+
+  /** offer-biometric: 지금은 그대로 쓴다 */
+  const skipBiometric = () => router.replace('/home');
 
 
 
@@ -133,7 +214,7 @@ export function useSignIn(initialCode?: string) {
         const s = missed ? await fetchSession().catch(() => null) : null;
         if (s?.next !== 'READY') throw e;
       }
-      await follow(await fetchSession());
+      await follow(await fetchSession(), true);
     });
 
   /**
@@ -144,8 +225,10 @@ export function useSignIn(initialCode?: string) {
    */
   const checkSession = async () => {
     const first = await firstStep();
+    const lastId = await savedLoginId().catch(() => null);
     if (!alive.current) return;
     setStartStep(first);
+    setLastLoginId(lastId);
     try {
       const s = await fetchSession();
       if (alive.current) void run(() => follow(s));
@@ -193,6 +276,10 @@ export function useSignIn(initialCode?: string) {
     error,
     notice,
     signIn,
+    signInWithBiometric,
+    enableBiometric,
+    skipBiometric,
+    lastLoginId,
     connectWithQr,
     retryDevice,
     recheck,

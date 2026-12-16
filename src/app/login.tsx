@@ -21,7 +21,8 @@ const NOTICES: Record<string, string> = {
 
 /**
  * 학교 계정 로그인.
- * 휴대폰 앱: 웹에서 "앱 연결"로 띄운 QR을 읽으면 바로 들어간다(scan). 아이디·비밀번호 로그인은 보조 수단이다.
+ * 휴대폰 앱: 처음에는 웹에서 "앱 연결"로 띄운 QR을 읽어 이 휴대폰을 연결한다(scan).
+ * 그다음부터는 지문·얼굴만 확인하고 들어온다(biometric). 아이디·비밀번호 로그인은 보조 수단이다.
  * 앱은 패스키를 쓰지 않는다. 계정 처음 켜기와 비밀번호 바꾸기는 웹에서 한다.
  */
 export default function LoginScreen() {
@@ -38,7 +39,17 @@ export default function LoginScreen() {
   const { notice: noticeParam } = useLocalSearchParams<{ notice?: string }>();
   const notice =
     flow.notice ?? (flow.step === flow.startStep ? NOTICES[noticeParam ?? ''] ?? null : null);
-  const [loginId, setLoginId] = useState('');
+  // 손대기 전에는 마지막으로 로그인한 아이디를 미리 보여준다
+  const [typedLoginId, setLoginId] = useState<string | null>(null);
+  const loginId = typedLoginId ?? flow.lastLoginId ?? '';
+  // 지문·얼굴 로그인 화면에 들어오면 인식 창을 한 번 바로 띄운다
+  const autoPrompted = useRef(false);
+  const signInWithBiometric = flow.signInWithBiometric;
+  useEffect(() => {
+    if (flow.step !== 'biometric' || autoPrompted.current) return;
+    autoPrompted.current = true;
+    void signInWithBiometric();
+  }, [flow.step, signInWithBiometric]);
   const [password, setPassword] = useState('');
   // 입력 오류는 제출을 눌러 본 단계에서만 보여준다
   const [triedStep, setTriedStep] = useState<string | null>(null);
@@ -115,7 +126,7 @@ export default function LoginScreen() {
           <Title>학교 계정으로 로그인</Title>
           <Description>
             {Platform.OS !== 'web'
-              ? '이 휴대폰을 처음 쓸 때는 웹에 뜬 QR로 연결해요. 그다음부터는 아이디와 비밀번호로 들어와요.'
+              ? '이 휴대폰을 처음 쓸 때는 웹에 뜬 QR로 연결해요. 그다음부터는 지문이나 얼굴, 또는 아이디와 비밀번호로 들어와요.'
               : '웹 미리보기예요. 아이디와 비밀번호로 로그인해요.'}
           </Description>
           {noticeBox}
@@ -148,6 +159,59 @@ export default function LoginScreen() {
         </Screen>
       );
     }
+
+    case 'biometric':
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '확인하는 중…' : '지문·얼굴로 로그인'}
+                disabled={flow.busy}
+                onPress={flow.signInWithBiometric}
+              />
+              <LinkButton label="아이디와 비밀번호로 로그인" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>지문이나 얼굴로 로그인</Title>
+          <Description>
+            {flow.lastLoginId ? `${flow.lastLoginId} 계정이에요. ` : ''}
+            이 휴대폰에 등록한 지문이나 얼굴을 확인하면 비밀번호 없이 바로 들어가요.
+          </Description>
+          {noticeBox}
+          {flow.busy && (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          )}
+        </Screen>
+      );
+
+    case 'offer-biometric':
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button label={flow.busy ? '바꾸는 중…' : '켜기'} disabled={flow.busy} onPress={flow.enableBiometric} />
+              <LinkButton label="나중에" onPress={flow.skipBiometric} />
+            </>
+          }
+        >
+          <Title>다음부터 지문이나 얼굴로 로그인할까요?</Title>
+          <Description>
+            켜면 이 휴대폰에서는 비밀번호 없이 지문이나 얼굴만 확인하고 들어와요. 켤 때 한 번 확인해요. 로그인한 뒤
+            2분 안에만 켤 수 있어요.
+          </Description>
+          {flow.busy && (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          )}
+        </Screen>
+      );
 
     case 'web-required':
       return (
