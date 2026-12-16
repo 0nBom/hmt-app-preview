@@ -16,3 +16,8 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // 생체인증 키 서명 창 (BiometricPrompt + CryptoObject)
+  implementation "androidx.biometric:biometric:1.1.0"
+}

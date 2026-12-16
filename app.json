@@ -13,7 +13,8 @@
         "applinks:app.hmt.kro.kr"
       ],
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "등록한 이 휴대폰에서 Face ID로 학맞통에 로그인하려고 써요."
       }
     },
     "android": {
