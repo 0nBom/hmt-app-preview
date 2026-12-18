@@ -152,3 +152,11 @@ export function ChevronLeftIcon({ size = 22, color = '#1D2725' }: IconProps) {
     </Svg>
   );
 }
+
+export function ChartIcon({ size = 18, color = '#1B7A64' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 20h16M7 16v-4M12 16V7M17 16v-6" />
+    </Svg>
+  );
+}
