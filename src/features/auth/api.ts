@@ -268,7 +268,7 @@ const MESSAGES: Record<string, string> = {
   DEVICE_LOGIN_FAILED: '지문·얼굴 로그인에 실패했어요. 아이디와 비밀번호로 로그인해주세요.',
   DEVICE_KEY_MISSING: '이 기기에 등록 키가 없어요. 앱을 다시 설치했거나 기기를 바꿨다면 학교 관리자에게 기기 초기화를 요청해주세요.',
   SESSION_CHANGED: '로그인 상태가 바뀌었어요. 처음부터 다시 로그인해주세요.',
-  PASSWORD_POLICY: '비밀번호는 15자 이상으로 정해주세요.',
+  PASSWORD_POLICY: '비밀번호는 10자 이상으로 정해주세요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 쓸 수 있어요.',
   STATE_CONFLICT: '계정 상태가 맞지 않아요. 처음부터 다시 로그인해주세요.',
   CSRF_REJECTED: '보안 확인에 실패했어요. 다시 시도해주세요.',
