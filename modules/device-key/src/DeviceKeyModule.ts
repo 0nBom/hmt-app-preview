@@ -21,6 +21,8 @@ declare class DeviceKeyModule extends NativeModule<{}> {
   biometricStatusAsync(): Promise<BiometricStatus>;
   /** 표준 Base64 바이트를 ECDSA SHA-256 으로 서명한다. 생체인증 키면 생체인증 창을 띄운다. DER 서명의 표준 Base64. */
   signAsync(messageBase64: string, alias?: string | null, prompt?: BiometricPrompt): Promise<string>;
+  /** 키 없이 지문·얼굴만 확인한다(앱 잠금 풀기). 통과하면 끝나고, 아니면 오류(CANCELLED · LOCKOUT · BIOMETRIC_UNAVAILABLE · BIOMETRIC_FAILED). */
+  authenticateAsync(prompt?: BiometricPrompt): Promise<void>;
   deleteKeyAsync(alias?: string | null): Promise<void>;
 }
 

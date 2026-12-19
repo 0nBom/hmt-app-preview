@@ -6,14 +6,17 @@ import { ApiError } from '@/lib/api/client';
 import { authErrorMessage, fetchSession, login, type Session } from './api';
 import { useAuth } from './AuthContext';
 import {
+  appLockEnabled,
   canUpgradeToBiometric,
   connectWithHandoff,
   deviceLoginId,
+  enableAppLock,
   hasDeviceKey,
   loginWithDeviceKey,
   registerAppDevice,
   rememberLoginId,
   savedLoginId,
+  unlockApp,
   upgradeToBiometricKey,
   verifyAppDevice,
 } from './deviceKey';
@@ -32,8 +35,11 @@ import {
  *                휴대폰 앱은 이때 scan 으로 보내 QR로 연결하게 한다.
  * biometric:     생체인증 키로 연결한 휴대폰. 지문·얼굴만 확인하고 비밀번호 없이 들어간다 (hmt-backend docs/device-login.md).
  *                취소하면 아이디·비밀번호로 간다.
- * offer-biometric: 예전(생체인증 없는) 키로 연결한 휴대폰에서 방금 로그인했다. 생체인증 키로 바꿀지 묻는다.
+ * offer-biometric: 예전(생체인증 없는) 키로 연결했거나 아이디·비밀번호로 처음 등록한 휴대폰에서 방금 로그인했다.
+ *                묻지 않고 바로 생체인증 키로 바꾸고, 일시 오류로 실패했을 때만 다시 켜기·나중에를 보여준다.
  *                서버는 로그인 뒤 120초 안에만 키 교체를 받는다.
+ * unlock:        앱 잠금. 한 번 로그인한 휴대폰은 서버 세션이 남아 있어도 지문·얼굴을 확인해야 들어간다(토스처럼).
+ *                비밀번호 없는 로그인(biometric)을 못 쓰는 계정·서버에서도 이 휴대폰에서 확인한다. 실패하면 아이디·비밀번호로 간다.
  */
 export type SignInStep =
   | 'checking'
@@ -43,7 +49,8 @@ export type SignInStep =
   | 'scan'
   | 'web-required'
   | 'biometric'
-  | 'offer-biometric';
+  | 'offer-biometric'
+  | 'unlock';
 
 /** 서버가 패스키를 요구할 때 갈 곳. 휴대폰은 QR 연결, 웹 미리보기는 안내 화면 */
 const NEEDS_LINK_STEP: SignInStep = Platform.OS === 'web' ? 'web-required' : 'scan';
@@ -85,9 +92,12 @@ export function useSignIn(initialCode?: string) {
       case 'READY':
         signedIn();
         await rememberLoginId(s.login_id).catch(() => {});
+        await enableAppLock().catch(() => {});
+        // 지문·얼굴 로그인이 꺼진 채로 연결된 휴대폰이면 묻지 않고 바로 켠다(키 교체는 로그인 뒤 120초 안에만 된다).
+        // 켜지 못하면 다음 로그인 때 다시 시도한다. 일시 오류만 화면에 남겨 다시 켜거나 넘어가게 한다.
         if (justLoggedIn && (await canUpgradeToBiometric())) {
           setStep('offer-biometric');
-          return;
+          if (!(await tryEnableBiometric())) return;
         }
         router.replace('/home');
         return;
@@ -106,6 +116,26 @@ export function useSignIn(initialCode?: string) {
     }
   };
 
+
+  /**
+   * 생체인증 키로 바꾼다. 홈으로 가도 되면 true.
+   * 취소·서버 미지원(404·405)·120초 초과는 조용히 넘어가고 다음 로그인 때 다시 시도한다.
+   */
+  const tryEnableBiometric = async (): Promise<boolean> => {
+    try {
+      await upgradeToBiometricKey();
+      return true;
+    } catch (e) {
+      if (
+        e instanceof ApiError &&
+        (['BIOMETRIC_CANCELLED', 'FRESH_MFA_REQUIRED'].includes(e.code) || e.status === 404 || e.status === 405)
+      ) {
+        return true;
+      }
+      setError(authErrorMessage(e));
+      return false;
+    }
+  };
 
   /** 이 기기가 아직 계정에 연결되지 않았다. 앱에서는 패스키 대신 웹 QR로 연결한다. */
   const needsLink = () => {
@@ -146,7 +176,8 @@ export function useSignIn(initialCode?: string) {
     });
 
   /**
-   * 지문·얼굴로 로그인 (비밀번호 없음). 취소하면 아이디·비밀번호 화면으로 간다.
+   * 지문·얼굴로 로그인 (비밀번호 없음). 실패하거나 취소하면 아이디·비밀번호 화면으로 간다
+   * (인식 창의 취소 버튼도 "아이디로 로그인"이다). 키를 영영 못 쓰게 됐으면 QR 연결로 간다.
    * 서버가 거절하면(INVALID_DEVICE_CHALLENGE: 계정·기기 상태는 알려주지 않는다) 아이디·비밀번호로 안내한다.
    */
   const signInWithBiometric = () =>
@@ -155,15 +186,29 @@ export function useSignIn(initialCode?: string) {
       try {
         await loginWithDeviceKey();
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'BIOMETRIC_CANCELLED') {
-          setStep('credentials');
-          return;
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_KEY_INVALIDATED') {
+          setStep('scan');
+          throw e;
         }
-        if (e instanceof ApiError && ['INVALID_DEVICE_CHALLENGE', 'DEVICE_LOGIN_FAILED'].includes(e.code)) {
-          setStep('credentials');
+        setStep('credentials');
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_CANCELLED') return;
+        if (e instanceof ApiError && e.code === 'INVALID_DEVICE_CHALLENGE') {
           throw new ApiError('DEVICE_LOGIN_FAILED', e.status);
         }
-        if (e instanceof ApiError && e.code === 'BIOMETRIC_KEY_INVALIDATED') setStep('scan');
+        throw e;
+      }
+      await follow(await fetchSession());
+    });
+
+  /** unlock: 지문·얼굴로 앱 잠금을 풀고 남은 세션으로 들어간다. 실패하거나 취소하면 아이디·비밀번호로 간다. */
+  const unlock = () =>
+    run(async () => {
+      setNotice(null);
+      try {
+        await unlockApp();
+      } catch (e) {
+        setStep('credentials');
+        if (e instanceof ApiError && e.code === 'BIOMETRIC_CANCELLED') return;
         throw e;
       }
       await follow(await fetchSession());
@@ -218,8 +263,7 @@ export function useSignIn(initialCode?: string) {
     });
 
   /**
-  /**
-   * 이미 로그인된 세션이 있는지 보고 이어서 진행한다.
+   * 이미 로그인된 세션이 있는지 보고 이어서 진행한다. 지문·얼굴 로그인을 켠 휴대폰은 세션이 있어도 지문·얼굴부터 본다.
    * 서버가 "로그인 안 됨"(4xx)이라고 답할 때만 로그인 첫 화면으로 간다. 429·5xx·네트워크 오류는
    * 세션이 살아 있을 수 있으니 로그아웃처럼 보내지 않고 다시 시도하게 한다.
    */
@@ -229,9 +273,21 @@ export function useSignIn(initialCode?: string) {
     if (!alive.current) return;
     setStartStep(first);
     setLastLoginId(lastId);
+    // 지문·얼굴 로그인을 켠 휴대폰은 서버 세션이 남아 있어도 앱을 열 때마다 지문·얼굴부터 확인한다.
+    // 성공하면 기기 키 서명으로 새 세션을 받고(device-login), 실패하거나 취소하면 아이디·비밀번호로 간다.
+    if (first === 'biometric') {
+      setStep('biometric');
+      return;
+    }
     try {
       const s = await fetchSession();
-      if (alive.current) void run(() => follow(s));
+      if (!alive.current) return;
+      // 세션이 남아 있어도 앱 잠금을 켠 휴대폰은 지문·얼굴부터 확인한다
+      if (s.next === 'READY' && (await appLockEnabled().catch(() => false))) {
+        if (alive.current) setStep('unlock');
+        return;
+      }
+      void run(() => follow(s));
     } catch (e) {
       if (!alive.current) return;
       if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429) setStep(first);
@@ -277,6 +333,7 @@ export function useSignIn(initialCode?: string) {
     notice,
     signIn,
     signInWithBiometric,
+    unlock,
     enableBiometric,
     skipBiometric,
     lastLoginId,
