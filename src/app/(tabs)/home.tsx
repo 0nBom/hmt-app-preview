@@ -19,6 +19,7 @@ import { LinkButton } from '@/components/Button';
 import {
   AlertIcon,
   BellIcon,
+  ChartIcon,
   CheckIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -154,6 +155,28 @@ export default function HomeScreen() {
                   </Pressable>
                 ))}
               </View>
+              {homeroom && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${homeroom.grade}학년 ${homeroom.classNo}반 관찰 통계 보기`}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/homeroom/stats',
+                      params: { grade: String(homeroom.grade), classNo: String(homeroom.classNo) },
+                    })
+                  }
+                  style={({ pressed }) => [styles.inbox, styles.statsCard, pressed && styles.pressedFade]}
+                >
+                  <View style={[styles.inboxIcon, styles.statsIcon]}>
+                    <ChartIcon color={colors.primary} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.inboxLabel, styles.statsLabel]}>우리 반 통계</Text>
+                    <Text style={styles.statsSub}>영역별·학생별 관찰 기록 한눈에 보기</Text>
+                  </View>
+                  <ChevronRightIcon color={colors.ink2} />
+                </Pressable>
+              )}
             </Section>
           )}
 
@@ -592,6 +615,10 @@ const styles = StyleSheet.create({
   },
   chipPressed: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   chipLabel: { fontSize: 14 },
+  statsCard: { marginTop: 10 },
+  statsIcon: { backgroundColor: colors.primarySoft },
+  statsLabel: { flex: 0, fontWeight: '700', color: colors.ink },
+  statsSub: { fontSize: 12.5, color: colors.ink3, marginTop: 2 },
 
   students: { flexDirection: 'row', gap: 22, paddingHorizontal: 4 },
   student: { alignItems: 'center', gap: 8 },
