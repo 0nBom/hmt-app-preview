@@ -109,9 +109,18 @@ class DeviceKeyModule : Module() {
           promise.resolve(encode(signer.sign()))
           return@AsyncFunction
         }
-        authenticate(signer, prompt ?: PromptOptions(), promise) { authorized ->
-          authorized.update(message)
-          encode(authorized.sign())
+        showPrompt(prompt ?: PromptOptions(), promise, BiometricPrompt.CryptoObject(signer)) { result ->
+          val authorized = result.cryptoObject?.signature
+          if (authorized == null) {
+            promise.reject(DeviceKeyException("SIGN_FAILED"))
+            return@showPrompt
+          }
+          try {
+            authorized.update(message)
+            promise.resolve(encode(authorized.sign()))
+          } catch (e: Exception) {
+            promise.reject(DeviceKeyException("SIGN_FAILED", e))
+          }
         }
       } catch (e: CodedException) {
         promise.reject(e)
@@ -120,31 +129,37 @@ class DeviceKeyModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
+    /**
+     * 키 없이 지문·얼굴만 확인한다(앱 잠금 풀기). 통과하면 끝나고, 아니면 오류.
+     * 오류: CANCELLED · LOCKOUT · BIOMETRIC_UNAVAILABLE · BIOMETRIC_FAILED
+     */
+    AsyncFunction("authenticateAsync") { prompt: PromptOptions?, promise: Promise ->
+      try {
+        showPrompt(prompt ?: PromptOptions(), promise, null) { promise.resolve(null) }
+      } catch (e: CodedException) {
+        promise.reject(e)
+      } catch (e: Exception) {
+        promise.reject(DeviceKeyException("BIOMETRIC_FAILED", e))
+      }
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("deleteKeyAsync") { alias: String? ->
       deleteKey(aliasOf(alias))
     }
   }
 
-  private fun authenticate(
-    signer: Signature,
+  /** 생체인증 창을 띄운다. crypto 를 주면 그 서명 객체를 풀어 준다. 실패는 promise 를 거절한다. */
+  private fun showPrompt(
     options: PromptOptions,
     promise: Promise,
-    sign: (Signature) -> String,
+    crypto: BiometricPrompt.CryptoObject?,
+    onSuccess: (BiometricPrompt.AuthenticationResult) -> Unit,
   ) {
     val activity = appContext.currentActivity as? FragmentActivity
       ?: throw DeviceKeyException("NO_ACTIVITY")
     val callback = object : BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-        val authorized = result.cryptoObject?.signature
-        if (authorized == null) {
-          promise.reject(DeviceKeyException("SIGN_FAILED"))
-          return
-        }
-        try {
-          promise.resolve(sign(authorized))
-        } catch (e: Exception) {
-          promise.reject(DeviceKeyException("SIGN_FAILED", e))
-        }
+        onSuccess(result)
       }
 
       override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -170,8 +185,8 @@ class DeviceKeyModule : Module() {
       .setAllowedAuthenticators(BIOMETRIC_STRONG)
       .setConfirmationRequired(false)
       .build()
-    BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
-      .authenticate(info, BiometricPrompt.CryptoObject(signer))
+    val biometricPrompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
+    if (crypto != null) biometricPrompt.authenticate(info, crypto) else biometricPrompt.authenticate(info)
   }
 
   private fun requiresAuth(key: PrivateKey): Boolean =

@@ -81,6 +81,35 @@ public class DeviceKeyModule: Module {
       return signature.base64EncodedString()
     }
 
+    /// 키 없이 지문·얼굴만 확인한다(앱 잠금 풀기). 통과하면 끝나고, 아니면 오류.
+    /// 오류: CANCELLED · LOCKOUT · BIOMETRIC_UNAVAILABLE · BIOMETRIC_FAILED
+    AsyncFunction("authenticateAsync") { (prompt: PromptOptions?, promise: Promise) in
+      let options = prompt ?? PromptOptions()
+      let context = LAContext()
+      context.localizedCancelTitle = options.cancel
+      context.localizedFallbackTitle = ""
+      context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: options.title) { ok, error in
+        if ok {
+          promise.resolve(nil)
+          return
+        }
+        let code = (error as NSError?)?.code ?? 0
+        let name: String
+        switch code {
+        case LAError.userCancel.rawValue, LAError.appCancel.rawValue, LAError.systemCancel.rawValue,
+          LAError.userFallback.rawValue:
+          name = "CANCELLED"
+        case LAError.biometryLockout.rawValue:
+          name = "LOCKOUT"
+        case LAError.biometryNotAvailable.rawValue, LAError.biometryNotEnrolled.rawValue:
+          name = "BIOMETRIC_UNAVAILABLE"
+        default:
+          name = "BIOMETRIC_FAILED"
+        }
+        promise.reject(DeviceKeyException(name))
+      }
+    }
+
     AsyncFunction("deleteKeyAsync") { (alias: String?) in
       Self.deleteKey(tag: try Self.tag(alias))
     }

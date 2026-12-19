@@ -43,6 +43,8 @@ type KeyState = {
   loginId: string | null;
   /** 키 교체 응답을 못 받았을 때의 새 키. 서버에는 이 키로 바뀌었을 수 있어 둘 다 지우지 않는다 */
   pendingAlias?: KeyAlias;
+  /** 앱 잠금: 한 번 로그인한 휴대폰은 남은 세션으로 들어갈 때도 지문·얼굴부터 확인한다 */
+  appLock?: boolean;
 };
 
 const STATE_KEY = 'hmt.device-key.state.v1';
@@ -50,6 +52,7 @@ const EMPTY: KeyState = { alias: null, deviceLogin: false, loginId: null };
 
 const PROMPT_LOGIN: BiometricPrompt = { title: '학맞통 로그인', subtitle: '지문이나 얼굴로 확인해요', cancel: '아이디로 로그인' };
 const PROMPT_CONNECT: BiometricPrompt = { title: '이 휴대폰 연결', subtitle: '다음부터 지문이나 얼굴로 로그인해요', cancel: '취소' };
+const PROMPT_UNLOCK: BiometricPrompt = { title: '학맞통 잠금 해제', subtitle: '지문이나 얼굴로 확인해요', cancel: '아이디로 로그인' };
 const PROMPT_CONFIRM: BiometricPrompt = { title: '등록된 휴대폰 확인', cancel: '취소' };
 
 const platform = () => (Platform.OS === 'ios' ? 'IOS' : 'ANDROID');
@@ -194,6 +197,33 @@ export async function canUpgradeToBiometric(): Promise<boolean> {
   const s = await readState();
   if (s.deviceLogin || s.pendingAlias) return false;
   return (await keyExists(s.alias)) && (await biometricAvailable());
+}
+
+// ---- 앱 잠금 (토스처럼 앱을 열 때마다 지문·얼굴) ----
+
+/**
+ * 로그인을 마치면 부른다. 지문·얼굴을 쓸 수 있는 휴대폰이면 앱 잠금을 켠다.
+ * 서버의 비밀번호 없는 로그인(device-login)을 못 쓰는 계정·서버여도 이 휴대폰에서 지문·얼굴로 잠금을 푼다.
+ */
+export async function enableAppLock(): Promise<void> {
+  if (Platform.OS === 'web' || (await readState()).appLock) return;
+  if (await biometricAvailable()) await writeState({ appLock: true });
+}
+
+/** 앱 잠금을 켰는지. 켠 뒤에 지문·얼굴을 지웠어도 true 라서, 풀 때 실패해 아이디·비밀번호로 간다. */
+export async function appLockEnabled(): Promise<boolean> {
+  return Platform.OS !== 'web' && !!(await readState()).appLock;
+}
+
+/** 지문·얼굴로 앱 잠금을 푼다. 실패하면 BIOMETRIC_* 오류 */
+export async function unlockApp(): Promise<void> {
+  try {
+    await requireModule().authenticateAsync(PROMPT_UNLOCK);
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code && NATIVE_ERRORS[code]) throw new ApiError(NATIVE_ERRORS[code], 0);
+    throw new ApiError('BIOMETRIC_FAILED', 0);
+  }
 }
 
 // ---- 아이디·비밀번호 로그인의 기기 단계 ----

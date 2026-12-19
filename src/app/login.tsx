@@ -45,11 +45,12 @@ export default function LoginScreen() {
   // 지문·얼굴 로그인 화면에 들어오면 인식 창을 한 번 바로 띄운다
   const autoPrompted = useRef(false);
   const signInWithBiometric = flow.signInWithBiometric;
+  const unlock = flow.unlock;
   useEffect(() => {
-    if (flow.step !== 'biometric' || autoPrompted.current) return;
+    if ((flow.step !== 'biometric' && flow.step !== 'unlock') || autoPrompted.current) return;
     autoPrompted.current = true;
-    void signInWithBiometric();
-  }, [flow.step, signInWithBiometric]);
+    void (flow.step === 'unlock' ? unlock() : signInWithBiometric());
+  }, [flow.step, signInWithBiometric, unlock]);
   const [password, setPassword] = useState('');
   // 입력 오류는 제출을 눌러 본 단계에서만 보여준다
   const [triedStep, setTriedStep] = useState<string | null>(null);
@@ -161,6 +162,7 @@ export default function LoginScreen() {
     }
 
     case 'biometric':
+    case 'unlock':
       return (
         <Screen
           footer={
@@ -169,7 +171,7 @@ export default function LoginScreen() {
               <Button
                 label={flow.busy ? '확인하는 중…' : '지문·얼굴로 로그인'}
                 disabled={flow.busy}
-                onPress={flow.signInWithBiometric}
+                onPress={flow.step === 'unlock' ? flow.unlock : flow.signInWithBiometric}
               />
               <LinkButton label="아이디와 비밀번호로 로그인" onPress={() => flow.goTo('credentials')} />
             </>
@@ -195,14 +197,14 @@ export default function LoginScreen() {
           footer={
             <>
               {footerError}
-              <Button label={flow.busy ? '바꾸는 중…' : '켜기'} disabled={flow.busy} onPress={flow.enableBiometric} />
+              <Button label={flow.busy ? '켜는 중…' : '다시 켜기'} disabled={flow.busy} onPress={flow.enableBiometric} />
               <LinkButton label="나중에" onPress={flow.skipBiometric} />
             </>
           }
         >
-          <Title>다음부터 지문이나 얼굴로 로그인할까요?</Title>
+          <Title>{flow.error ? '지문·얼굴 로그인을 켜지 못했어요' : '지문·얼굴 로그인을 켜고 있어요'}</Title>
           <Description>
-            켜면 이 휴대폰에서는 비밀번호 없이 지문이나 얼굴만 확인하고 들어와요. 켤 때 한 번 확인해요. 로그인한 뒤
+            다음부터 이 휴대폰에서는 비밀번호 없이 지문이나 얼굴만 확인하고 들어와요. 켤 때 한 번 확인해요. 로그인한 뒤
             2분 안에만 켤 수 있어요.
           </Description>
           {flow.busy && (

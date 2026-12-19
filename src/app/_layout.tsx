@@ -3,11 +3,13 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { colors } from '@/constants/theme';
+import { useAppLock } from '@/features/auth/appLock';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import { useNotificationRouting } from '@/features/notifications/push';
 
 export default function RootLayout() {
   useNotificationRouting();
+  useAppLock();
   return (
     <SafeAreaProvider>
       <AuthProvider>
