@@ -23,6 +23,7 @@ export default function RootLayout() {
         >
           <Stack.Screen name="login" options={{ animation: 'fade', gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
+          <Stack.Screen name="education/stats" options={{ animation: 'fade', gestureEnabled: false }} />
         </Stack>
       </AuthProvider>
     </SafeAreaProvider>

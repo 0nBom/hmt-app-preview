@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -92,6 +92,18 @@ export default function AccountScreen() {
 /** 서버가 계산한 내 권한 (GET /api/me/staff-access) */
 function AccessCard() {
   const access = useAsync('staff-access', fetchMyStaffAccess, () => '');
+  // 관리자가 권한을 바꿨을 수 있으니 이 화면에 돌아올 때마다 다시 읽는다
+  const { reload } = access;
+  const first = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (first.current) {
+        first.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
   if (access.state !== 'ready' || !access.data) return null;
   const a = access.data;
   const rows: [string, string][] = [

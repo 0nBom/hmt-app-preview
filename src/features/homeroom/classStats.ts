@@ -134,7 +134,9 @@ export function summarize(data: ClassData, period: Period, now = new Date()): Cl
   const byStudent = new Map<string, Acc>();
 
   for (const r of records) {
-    if (r.intensity === 'HIGH') highRecords++;
+    // 강도는 어려움의 정도라 강점만 있는 기록은 '강'으로 세지 않는다
+    const high = r.intensity === 'HIGH' && r.itemCodes.length > 0;
+    if (high) highRecords++;
     if (r.strengthCodes.length) strengthRecords++;
     // 한 기록에 같은 영역 항목이 여럿이어도 영역은 한 번만 센다
     const areas = new Set(r.itemCodes.map((c) => c[0]));
@@ -144,7 +146,7 @@ export function summarize(data: ClassData, period: Period, now = new Date()): Cl
 
     const acc = byStudent.get(r.studentId) ?? { count: 0, high: 0, last: null, areas: new Map() };
     acc.count++;
-    if (r.intensity === 'HIGH') acc.high++;
+    if (high) acc.high++;
     if (!acc.last || r.createdAt > acc.last) acc.last = r.createdAt;
     for (const a of areas) acc.areas.set(a, (acc.areas.get(a) ?? 0) + 1);
     byStudent.set(r.studentId, acc);

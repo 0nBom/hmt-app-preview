@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackHeader } from '@/components/BackHeader';
 import { Text } from '@/components/Text';
-import { colors, MAX_APP_WIDTH } from '@/constants/theme';
+import { colors, MAX_APP_WIDTH, radius } from '@/constants/theme';
 import { parsePurpose, type PickPurpose } from '@/features/record/openRecord';
 import { CrisisPickNotice } from '@/features/students/CrisisPickNotice';
 import { StudentSearchBox, StudentSearchResults } from '@/features/students/StudentSearch';
@@ -24,7 +24,8 @@ const CHECK = require('../../../assets/icons/check-white.svg');
  * `/find` 화면과 하단 "기록" 탭이 같이 쓴다. 탭에서는 뒤로 버튼 없이 보여준다.
  * 검색어를 넣으면 그동안은 학년·반 고르기 대신 검색 결과를 보여준다.
  */
-export function FindByGrade({ asTab = false }: { asTab?: boolean }) {
+/** notice: 맨 위 안내(기록 탭에서 쓰기 권한이 없을 때 등) */
+export function FindByGrade({ asTab = false, notice }: { asTab?: boolean; notice?: string }) {
   const params = useLocalSearchParams<{ grade?: string; purpose?: string }>();
   const purpose = parsePurpose(params.purpose);
   const grades = useAsync(fetchGrades, []);
@@ -41,6 +42,11 @@ export function FindByGrade({ asTab = false }: { asTab?: boolean }) {
           showBack={!asTab}
         />
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          {notice && (
+            <View style={styles.notice} accessibilityLiveRegion="polite">
+              <Text style={styles.noticeText}>{notice}</Text>
+            </View>
+          )}
           {purpose === 'crisis' && (
             <View style={styles.crisisNotice}>
               <CrisisPickNotice />
@@ -168,6 +174,8 @@ function ClassButton({ room, purpose }: { room: ClassRoom; purpose: PickPurpose 
 const GAP = 8;
 
 const styles = StyleSheet.create({
+  notice: { backgroundColor: colors.blueSoft, borderRadius: radius.md, padding: 12, marginBottom: 12 },
+  noticeText: { fontSize: 12.5, lineHeight: 18, color: colors.blueInk },
   safe: { flex: 1, backgroundColor: colors.surface, alignItems: 'center' },
   frame: { flex: 1, width: '100%', maxWidth: MAX_APP_WIDTH, backgroundColor: colors.bg },
   body: { paddingHorizontal: 20, paddingTop: 21, paddingBottom: 32 },

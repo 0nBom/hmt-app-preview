@@ -3,7 +3,7 @@
  *
  * 기준: 학맞통 클라우드.openapi.json
  * - 코드표 조회: GET /api/observation-form → { school_level, domains[], strengths[], intensities[], places[] }
- * - 기록 저장:   POST /api/observations → { student, item_codes, strength_codes, intensity, place, memo }
+ * - 기록 저장:   POST /api/observations → { student, item_codes, strength_codes, intensity, place, place_other, memo }
  */
 
 export type AreaCode = 'L' | 'E' | 'B' | 'H' | 'F';
@@ -17,7 +17,13 @@ export type ObservationCode = {
 };
 
 export type Intensity = 'LOW' | 'MEDIUM' | 'HIGH';
-export type Place = 'CLASSROOM' | 'HALLWAY' | 'CAFETERIA' | 'HEALTH_ROOM' | 'OTHER';
+/**
+ * 장소 코드. 서버 코드표(GET /api/observation-form)가 주는 목록을 그대로 쓴다.
+ * 운동장·화장실·담벼락·강당처럼 서버가 장소를 늘려도 앱을 고치지 않고 보이도록 문자열로 둔다.
+ */
+export type Place = string;
+/** '기타'. 고르면 place_other 에 1~100자로 어디인지 적어야 한다(없으면 서버 422). */
+export const OTHER_PLACE = 'OTHER';
 export type Option<T extends string> = { code: T; label: string };
 
 /** 화면에서 쓰는 코드표. 서버 응답(ObservationForm)을 api.ts 에서 이 모양으로 바꾼다. */
@@ -54,6 +60,10 @@ export const DEFAULT_PLACES: Option<Place>[] = [
   { code: 'HALLWAY', label: '복도' },
   { code: 'CAFETERIA', label: '급식실' },
   { code: 'HEALTH_ROOM', label: '보건실' },
+  { code: 'PLAYGROUND', label: '운동장' },
+  { code: 'RESTROOM', label: '화장실' },
+  { code: 'SCHOOL_WALL', label: '담벼락' },
+  { code: 'AUDITORIUM', label: '강당' },
   { code: 'OTHER', label: '기타' },
 ];
 
@@ -62,6 +72,7 @@ export const LIMITS = {
   observationCodes: 40,
   strengthCodes: 4,
   memo: 1000,
+  placeOther: 100,
 } as const;
 
 /** 서버 코드표를 받기 전에 쓰는 고등학교 코드표. 서버 시드와 같다. */

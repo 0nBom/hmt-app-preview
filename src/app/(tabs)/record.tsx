@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 
+import { NO_WRITE_ACCESS, useWriteAccess } from '@/features/auth/staffAccess';
 import { openRecord } from '@/features/record/openRecord';
 import { FindByGrade } from '@/features/students/FindByGrade';
 
@@ -21,6 +22,8 @@ type Params = {
  */
 export default function RecordTab() {
   const params = useLocalSearchParams<Params>();
+  // 쓰기 권한이 없으면 학생을 골라도 기록할 수 없다고 먼저 알린다
+  const { canWrite } = useWriteAccess();
   const key = JSON.stringify(params);
 
   useEffect(() => {
@@ -40,5 +43,5 @@ export default function RecordTab() {
     );
   }, [key]);
 
-  return <FindByGrade asTab />;
+  return <FindByGrade asTab notice={canWrite === false ? NO_WRITE_ACCESS : undefined} />;
 }

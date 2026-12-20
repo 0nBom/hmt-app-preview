@@ -20,4 +20,7 @@ android {
 dependencies {
   // 생체인증 키 서명 창 (BiometricPrompt + CryptoObject)
   implementation "androidx.biometric:biometric:1.1.0"
+  // 패스키 확인 (교육청 관리자 로그인). play-services-auth 는 Android 13 이하에서 Google 비밀번호 관리자를 쓴다
+  implementation "androidx.credentials:credentials:1.5.0"
+  implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
 }

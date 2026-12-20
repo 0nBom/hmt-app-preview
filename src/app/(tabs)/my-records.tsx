@@ -22,19 +22,23 @@ import {
   supportBadge,
 } from '@/features/observation/format';
 import { recordTimes, whenLabel } from '@/features/observation/time';
-import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { openRecord } from '@/features/record/openRecord';
 import { parseStudentReference } from '@/features/students/api';
 import { useAsync } from '@/lib/useAsync';
 
-/** 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를 보여준다) */
+/**
+ * 7. 저장 완료 · 내 기록 (saved 파라미터가 있으면 위에 저장 완료를, deleted 면 지웠다는 안내를 보여준다)
+ * 목록은 서버의 내 기록(GET /api/observations/mine)이라 웹에서 쓴 기록·휴대폰을 바꾸기 전 기록도 보인다.
+ */
 export default function MyRecordsScreen() {
-  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  const { saved, deleted } = useLocalSearchParams<{ saved?: string; deleted?: string }>();
   const list = useAsync('my-observations', () => fetchMyObservations(), (e) =>
     observationErrorMessage(e, '기록을 불러오지 못했어요.'),
   );
-  const savedRecord = useAsync(saved ? `observation:${saved}` : null, () => fetchObservation(saved!), (e) =>
-    observationErrorMessage(e, '저장한 기록을 불러오지 못했어요.'),
+  const savedRecord = useAsync(
+    saved ? `observation:${saved}` : null,
+    () => fetchObservation(saved!, { own: true }),
+    (e) => observationErrorMessage(e, '저장한 기록을 불러오지 못했어요.'),
   );
   const more = useMorePages();
 
@@ -92,18 +96,23 @@ export default function MyRecordsScreen() {
           }
         >
           {savedData && <SavedPanel record={savedData} />}
+          {deleted && !saved && (
+            <Text style={styles.deleted} accessibilityLiveRegion="polite">
+              기록을 지웠어요. 목록과 통계에서 빠져요.
+            </Text>
+          )}
 
           <View style={styles.body}>
             <View style={styles.head}>
               <Text style={styles.headTitle} accessibilityRole="header">
                 내가 남긴 기록
               </Text>
-              <Text style={styles.headHint}>최근 30일</Text>
+              <Text style={styles.headHint}>이번 학년도</Text>
             </View>
 
             {firstPage ? (
               records.length === 0 ? (
-                <Text style={styles.empty}>최근 30일 동안 남긴 기록이 없어요.</Text>
+                <Text style={styles.empty}>이번 학년도에 남긴 기록이 없어요.</Text>
               ) : (
                 records.map((r) => <RecordRow key={r.id} record={r} />)
               )
@@ -190,19 +199,18 @@ function openEdit(record: ObservationRecord) {
     params: {
       studentId: record.student_id,
       name: record.student?.display_name ?? '학생',
-      ...(placed && { grade: String(placed.grade), classNo: String(placed.classNo) }),
+      ...(placed && { grade: String(placed.grade), classNo: String(placed.classNo), number: String(placed.number) }),
       edit: record.id,
     },
   });
 }
 
 function SavedPanel({ record }: { record: ObservationRecord }) {
-  const name = record.student?.display_name ?? '학생';
-  const strengths = record.format === 'coded' && record.observations.length > 0 ? record.strengths.length : 0;
-  const left = useEditCountdown(record);
-  const placed = parseStudentReference(record.student?.reference);
   // 관찰 시각을 따로 골랐을 때만 알려준다
   const seenAt = recordTimes(record).saved ? whenLabel(record.observed_at) : null;
+  const name = record.student?.display_name ?? '학생';
+  const strengths = record.format === 'coded' && record.observations.length > 0 ? record.strengths.length : 0;
+  const placed = parseStudentReference(record.student?.reference);
 
   const next = () => {
     // 저장 완료는 한 번만 보여준다. 탭으로 돌아왔을 때는 목록만 보이게 한다.
@@ -224,7 +232,7 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
         {seenAt && `\n${seenAt}에 본 일로 기록`}
       </Text>
       <View style={styles.savedActions}>
-        {left > 0 && (
+        {record.can_edit && (
           <Pressable
             accessibilityRole="button"
             onPress={() => openEdit(record)}
@@ -245,45 +253,21 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
   );
 }
 
+/** 내 기록 한 줄. 본인 기록이라 눌러서 고치거나 지울 수 있다. */
 function RecordRow({ record }: { record: ObservationRecord }) {
-  if (record.unavailable) return <UnavailableRow record={record} />;
-  return <AvailableRow record={record} />;
-}
-
-/** 내가 저장했지만 지금 권한으로는 열 수 없는 기록. 서버가 내용을 주지 않아 저장 시각만 보인다. */
-function UnavailableRow({ record }: { record: ObservationRecord }) {
-  const line = `${whenLabel(record.created_at)} 저장`;
-  return (
-    <View
-      accessible
-      accessibilityLabel={`저장된 기록, 내용은 볼 수 없어요. ${line}`}
-      style={styles.row}
-    >
-      <View style={styles.flex}>
-        <Text style={[styles.rowTitle, styles.rowMuted]}>저장된 기록</Text>
-        <Text style={styles.rowSub}>
-          {line}. 저장은 잘 됐어요. 내용은 담임이나 상담 선생님처럼 이 학생 기록을 볼 수 있는 선생님에게만 보여요.
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-function AvailableRow({ record }: { record: ObservationRecord }) {
   const badge = supportBadge(record.support_status);
-  const left = useEditCountdown(record);
   const title = [record.student?.display_name ?? '학생', record.student?.reference].filter(Boolean).join(' · ');
   const at = recordTimes(record);
   const line = `${at.observed}${at.saved ? ' 관찰' : ''} · ${recordCodes(record)}`;
-  const editable = left > 0;
+  const editable = record.can_edit;
 
   return (
     <Pressable
       disabled={!editable}
       onPress={() => openEdit(record)}
       accessibilityRole={editable ? 'button' : undefined}
-      accessibilityLabel={`${title}. ${line}.${at.saved ? ` ${at.saved} 저장.` : ''} ${badge.label}${editable ? '. 눌러서 고치기' : ''}`}
-      style={({ pressed }) => [styles.row, editable && styles.rowEditable, pressed && styles.rowPressed]}
+      accessibilityLabel={`${title}. ${line}.${at.saved ? ` ${at.saved} 저장.` : ''} ${badge.label}${editable ? '. 눌러서 고치거나 지우기' : ''}`}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View style={styles.flex}>
         <Text style={styles.rowTitle} numberOfLines={1}>
@@ -293,7 +277,7 @@ function AvailableRow({ record }: { record: ObservationRecord }) {
           {line}
         </Text>
         {at.saved && <Text style={styles.rowSaved}>{at.saved} 저장</Text>}
-        {editable && <Text style={styles.rowEdit}>고치기 · {formatLeft(left)} 남음 ›</Text>}
+        {editable && <Text style={styles.rowEdit}>고치거나 지우기 ›</Text>}
       </View>
       <StatusBadge tone={badge.tone} label={badge.label} />
     </Pressable>
@@ -381,6 +365,7 @@ const styles = StyleSheet.create({
   headHint: { fontSize: 12, color: colors.ink3 },
   empty: { fontSize: 13, color: colors.ink3, textAlign: 'center', paddingVertical: 32 },
   error: { fontSize: 13, color: colors.danger, textAlign: 'center' },
+  deleted: { fontSize: 13, color: colors.ink2, textAlign: 'center', paddingTop: 18 },
 
   row: {
     flexDirection: 'row',
@@ -396,11 +381,9 @@ const styles = StyleSheet.create({
   },
   rowTitle: { fontSize: 15, fontWeight: '700' },
   rowSub: { fontSize: 12, color: colors.ink2, marginTop: 4 },
-  rowMuted: { color: colors.ink3 },
   rowSaved: { fontSize: 11.5, color: colors.ink3, marginTop: 2 },
-  rowEditable: { borderColor: colors.primary },
   rowPressed: { backgroundColor: colors.bg },
-  rowEdit: { fontSize: 12, fontWeight: '700', color: colors.primaryInk, marginTop: 6, fontVariant: ['tabular-nums'] },
+  rowEdit: { fontSize: 12, fontWeight: '700', color: colors.primaryInk, marginTop: 6 },
   badge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6, minWidth: 58, alignItems: 'center' },
   badge_gray: { backgroundColor: '#EDF0EF' },
   badge_blue: { backgroundColor: colors.blueSoft },
