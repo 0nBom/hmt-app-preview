@@ -13,6 +13,7 @@ import {
 import { recordLabels } from '@/features/observation/format';
 import { recordTimes } from '@/features/observation/time';
 import { DEFAULT_INTENSITIES, DEFAULT_PLACES } from '@/features/observation/catalog';
+import { ObservationPhotoView } from '@/features/observation/ObservationPhoto';
 import { ApiError } from '@/lib/api/client';
 import { useAsync } from '@/lib/useAsync';
 import {
@@ -196,6 +197,7 @@ function ObservationRow({ record: r, canMarkCritical }: { record: ObservationRec
           {r.memo}
         </Text>
       )}
+      {r.has_photo && <ObservationPhotoView record={r} />}
       {canMarkCritical && <CriticalToggle id={r.id} />}
     </View>
   );
