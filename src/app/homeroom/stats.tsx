@@ -122,12 +122,6 @@ function StatsBody({ data, period }: { data: ClassData; period: Period }) {
         <Tile label="강도 '강'" value={`${s.highRecords}건`} tone={s.highRecords > 0 ? 'alert' : undefined} />
       </View>
 
-      {data.missing.length > 0 && (
-        <Text style={styles.warn}>
-          {data.missing.length}명은 기록을 불러오지 못해 통계에서 빠졌어요. 아래로 당겨 다시 불러올 수 있어요.
-        </Text>
-      )}
-
       <Section title={period === '4w' ? '주별 기록' : '월별 기록'}>
         <Trend bars={s.trend} />
       </Section>
@@ -321,7 +315,6 @@ const styles = StyleSheet.create({
   tileValue: { fontSize: 20, fontWeight: '700', marginTop: 4, letterSpacing: -0.5 },
   tileSub: { fontSize: 12, fontWeight: '400', color: colors.ink3 },
   tileAlert: { color: colors.crisis },
-  warn: { marginTop: 10, fontSize: 12.5, lineHeight: 18, color: colors.orangeInk },
 
   section: { marginTop: 24 },
   sectionTitle: { fontSize: 15, fontWeight: '700' },

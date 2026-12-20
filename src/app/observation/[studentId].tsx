@@ -41,6 +41,9 @@ import {
   type Place,
 } from '@/features/observation/catalog';
 import { CodeButton, Pill, StrengthButton } from '@/features/observation/Choice';
+import { PhotoField } from '@/features/observation/ObservationPhoto';
+import type { PickedPhoto } from '@/features/observation/photo';
+import { ObservedAtPicker } from '@/features/observation/ObservedAtPicker';
 import { NO_WRITE_ACCESS, useWriteAccess } from '@/features/auth/staffAccess';
 import { useObservationCatalog } from '@/features/observation/useObservationCatalog';
 import { useObservationRecord } from '@/features/observation/useObservationRecord';
@@ -183,24 +186,30 @@ function useSave(student: StudentRef, initial: ObservationRecord | null, onConfl
     setError(observationErrorMessage(e, fallback));
   };
 
-  const save = async (data: ObservationData) => {
+  /** photo: undefined = 그대로(새 기록은 사진 없음), null = 붙어 있던 사진 지우기, 값 = 새 사진 */
+  const save = async (data: ObservationData, photo: PickedPhoto | null | undefined) => {
     if (saving || deleting) return;
     setError(null);
     setSaving(true);
+    const upload = photo && { mime: photo.mime, content_base64: photo.content_base64 };
     try {
       let record: ObservationRecord;
       if (initial) {
-        record = await editObservation(initial.id, { ...data, version: initial.version }, initial);
+        // 사진을 건드리지 않았으면 photo 키를 빼서 서버가 기존 사진을 유지하게 한다
+        record = await editObservation(
+          initial.id,
+          { ...data, version: initial.version, ...(photo !== undefined && { photo: upload || null }) },
+          initial,
+        );
       } else {
         if (student.grade == null || student.classNo == null || student.number == null) {
           setError(observationErrorMessage(new ApiError('STUDENT_INFO_MISSING', 0)));
           return;
         }
-        const input = {
-          ...data,
-          student: { grade: student.grade, class_no: student.classNo, student_no: student.number, name: student.name },
-        };
-        const key = JSON.stringify(input);
+        const target = { grade: student.grade, class_no: student.classNo, student_no: student.number, name: student.name };
+        const input = { ...data, student: target, ...(upload && { photo: upload }) };
+        // 사진 내용(수 MB)은 키 비교에 넣지 않고 찍은 파일 주소로 같은 사진인지 본다
+        const key = JSON.stringify({ ...data, student: target, photo: photo?.uri ?? null });
         if (idRef.current?.key !== key) idRef.current = { key, id: newRequestId() };
         record = await createObservation(input, idRef.current.id, {
           id: student.id,
@@ -261,6 +270,9 @@ function CodedForm({ student, catalog, initial, notice, onConflict }: FormProps 
   const [place, setPlace] = useState<Place | null>(initial?.place ?? null);
   const [placeOther, setPlaceOther] = useState(initial?.place_other ?? '');
   const [memo, setMemo] = useState(initial?.memo ?? '');
+  const [photo, setPhoto] = useState<PickedPhoto | null | undefined>(undefined);
+  // 직접 고른 관찰 시각. null 이면 새 기록은 지금(서버 저장 시각), 고치기는 기존 시각 그대로다.
+  const [observedAt, setObservedAt] = useState<string | null>(null);
   const [area, setArea] = useState<AreaCode>(() => {
     // 고치기: 선택한 항목이 있는 첫 영역(L·E·B·H·F 순)에서 시작
     const picked = new Set(initial?.observations.map((c) => c.category));
@@ -303,7 +315,8 @@ function CodedForm({ student, catalog, initial, notice, onConflict }: FormProps 
       place,
       place_other: isOther ? placeOther.trim() : null,
       memo: memo.trim(),
-    });
+      ...(observedAt && { observed_at: observedAt }),
+    }, photo);
 
   // 어려움 항목이나 강점 중 하나만 있어도 저장할 수 있다. 둘 다 비었을 때만 막는다.
   const empty = codes.length === 0 && strengths.length === 0;
@@ -406,6 +419,10 @@ function CodedForm({ student, catalog, initial, notice, onConflict }: FormProps 
           )}
         </Row>
 
+        <Row label="시각">
+          <ObservedAtPicker value={observedAt} onChange={setObservedAt} current={initial?.observed_at} />
+        </Row>
+
         <Row label="메모">
           <TextInput
             value={memo}
@@ -418,6 +435,10 @@ function CodedForm({ student, catalog, initial, notice, onConflict }: FormProps 
             style={styles.memo}
             textAlignVertical="center"
           />
+        </Row>
+
+        <Row label="사진">
+          <PhotoField initial={initial} value={photo} onChange={setPhoto} />
         </Row>
 
         {strengthCodes.length > 0 && (

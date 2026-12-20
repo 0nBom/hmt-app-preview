@@ -3,14 +3,19 @@
  * - GET  /api/me/meeting-notifications?before&unread_only  → { notifications, next_cursor } 최신순 50건
  * - GET  /api/me/meeting-notifications/unread-count        → { unread_count }
  * - POST /api/me/meeting-notifications/{id}/ack            본인 알림 확인. 보기만 해서는 확인되지 않는다
- * - GET  /api/me/meeting-review-signals?before             → { signals, next_cursor }
- *        같은 관찰이 여러 선생님에게서 쌓여 생긴 "회의 소집 검토" 알림. 실제 일정은 따로 잡는다
+ * - GET  /api/me/meeting-review-signals?before             → { signals, next_cursor } 최신순 50건
+ *        같은 관찰이 기준 횟수만큼 쌓여 생긴 "회의 소집 검토" 알림. 실제 일정은 따로 잡는다
+ *        meeting.generate·meeting.write 권한이 없으면 403 FORBIDDEN (받을 대상이 아님)
+ * 두 목록 모두 before 에 앞 페이지의 next_cursor 를 넘긴다. 없는 커서는 422 INVALID_REQUEST
  * - GET  /api/me/meeting-review-signals/unread-count
  * - POST /api/me/meeting-review-signals/{id}/ack
  */
-import { apiGet, apiPost } from '@/lib/api/client';
+import { ApiError, apiGet, apiPost } from '@/lib/api/client';
 
 export type MeetingNoticeKind = 'CONVOKED' | 'UPDATED' | 'CANCELLED';
+
+/** OPEN: 검토 필요, CONVOKED: 회의를 잡음, REVIEWED: 회의를 마쳐 검토가 끝남 */
+export type MeetingReviewState = 'OPEN' | 'CONVOKED' | 'REVIEWED';
 
 export type MeetingNotification = {
   id: string;
@@ -38,11 +43,15 @@ export type MeetingReviewSignal = {
   item_code: string;
   threshold: number;
   window_days: number;
-  min_authors: number;
+  /** 강도별로 필요한 기록 수 (예전 min_authors 를 대신한다) */
+  low_count: number;
+  medium_count: number;
+  high_count: number;
+  /** 같은 선생님의 여러 기록을 따로 셀지 */
+  allow_repeat: boolean;
   record_count: number;
   author_count: number;
-  /** OPEN: 검토 필요, CONVOKED: 회의를 잡음 */
-  state: 'OPEN' | 'CONVOKED' | string;
+  state: MeetingReviewState | string;
   meeting_id: string | null;
   created_at: string;
   acknowledged_at: string | null;
@@ -94,3 +103,17 @@ export function noticeKindLabel(n: MeetingNotification): string {
   if (n.kind === 'CANCELLED') return '회의 취소';
   return '회의 알림';
 }
+
+/** 소집 검토 상태 표시. 검토 필요는 OPEN 일 때만 */
+export function reviewStateLabel(state: string): { text: string; open: boolean } | null {
+  if (state === 'OPEN') return { text: '검토 필요', open: true };
+  if (state === 'CONVOKED') return { text: '회의 잡힘', open: false };
+  if (state === 'REVIEWED') return { text: '검토 끝남', open: false };
+  return null;
+}
+
+/** 소집 검토를 받을 직무가 아님(403). 오류가 아니라 목록을 숨긴다 */
+export const isReviewNotAllowed = (e: unknown) => e instanceof ApiError && e.code === 'FORBIDDEN';
+
+/** 무효한 커서(422). 첫 페이지부터 다시 불러야 한다 */
+export const isInvalidCursor = (e: unknown) => e instanceof ApiError && e.code === 'INVALID_REQUEST';

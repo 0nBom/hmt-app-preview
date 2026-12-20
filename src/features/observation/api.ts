@@ -6,6 +6,7 @@
  * - GET    /api/observations/{id}         기록 상세. 본인 기록이거나 열람 권한이 있으면 볼 수 있다.
  * - PUT    /api/observations/{id}         본인 기록 고치기. 학생 정보를 뺀 전체 값 + version
  * - DELETE /api/observations/{id}?version 본인 기록 지우기. 204
+ * - GET    /api/observations/{id}/photos/{photo_id}  첨부 사진(JPEG). 기록 열람 권한과 학교망 접속이 필요하다.
  *
  * 내 기록은 서버 목록을 그대로 쓴다. 웹에서 쓴 기록, 앱을 다시 설치하거나 휴대폰을 바꾸기 전에 쓴 기록도 보인다.
  * 고치기·지우기는 본인 기록에만 있다. 다른 곳에서 먼저 고쳤으면 서버가 409 RECORD_CHANGED 를 주고,
@@ -40,11 +41,26 @@ export type ObservationData = {
   /** place 가 '기타'(OTHER)일 때만 1~100자. 다른 장소면 null */
   place_other: string | null;
   memo: string;
+  /**
+   * 관찰 시각(ISO). 새 기록에서 생략하면 서버가 저장 시각으로 둔다. 고치기에서 생략하면 기존 시각을 유지한다.
+   * 지금보다 늦거나 이번 학적 시작 전이면 서버가 422(INVALID_REQUEST)로 막는다.
+   */
+  observed_at?: string;
 };
 
-export type ObservationInput = ObservationData & { student: ObservationStudent };
-/** 고치기 요청 형식. 학생 정보는 보내지 않고 지금 version 을 함께 보낸다 */
-export type ObservationEdit = ObservationData & { version: number };
+/**
+ * 관찰 장면 사진 한 장. JPEG·PNG 원본 4 MiB·2천만 화소 이하를 data URL 접두사 없이 표준 Base64로 보낸다.
+ * 서버는 방향을 보정하고 메타데이터를 지운 JPEG로 저장한다. 학생 증명사진·사례회의 사진과는 따로 다룬다.
+ */
+export type ObservationPhotoUpload = { mime: 'image/jpeg' | 'image/png'; content_base64: string };
+
+/** 새 기록. 사진은 없으면 보내지 않는다 */
+export type ObservationInput = ObservationData & { student: ObservationStudent; photo?: ObservationPhotoUpload };
+/**
+ * 고치기 요청 형식. 학생 정보는 보내지 않고 지금 version 을 함께 보낸다.
+ * photo 를 빼면 기존 사진 유지, null 이면 사진 제거, 값이 있으면 교체. observed_at 은 바꿀 때만 넣는다.
+ */
+export type ObservationEdit = ObservationData & { version: number; photo?: ObservationPhotoUpload | null };
 
 export type Selection = { code: string; category: Category; label: string };
 
@@ -60,7 +76,10 @@ export type ObservationRecord = {
   student: { id: string; reference: string; display_name: string } | null;
   category: Category | null;
   content: string | null;
+  /** 저장 시각 */
   created_at: string;
+  /** 관찰 시각. 따로 고르지 않았으면 저장 시각과 같다. */
+  observed_at: string;
   /** 서버 기록 버전(1부터). 고치기·지우기에 그대로 보낸다 */
   version: number;
   /** 본인 기록이라 고치기·지우기를 보여도 되는지. 내 기록 목록·방금 저장한 기록만 true */
@@ -73,6 +92,9 @@ export type ObservationRecord = {
   place: Place | null;
   place_other: string | null;
   memo: string | null;
+  /** 첨부 사진. 사진이 없거나 교외 접속이라 볼 수 없으면 has_photo 가 false, photo_id 가 null */
+  has_photo: boolean;
+  photo_id: string | null;
   support_status: SupportStatus;
 };
 
@@ -144,6 +166,13 @@ export async function observationCodeLabels(codes: string[]): Promise<Record<str
 
 // ---- 저장 ----
 
+/** 기록 당시 항목표. 코드표가 바뀌어도 과거 기록은 이 이름으로 보인다. 이전 기록은 null 일 수 있다. */
+type CatalogSnapshot = {
+  school_level: string;
+  domains: { code: string; items: FormItem[] }[];
+  strengths: FormItem[];
+};
+
 /** ObservationResult (POST·PUT 응답) */
 type ResultRaw = {
   id: string;
@@ -155,7 +184,10 @@ type ResultRaw = {
   version?: number;
   memo: string;
   created_at: string;
-  observed_at?: string;
+  observed_at?: string | null;
+  has_photo?: boolean;
+  photo_id?: string | null;
+  catalog_snapshot?: CatalogSnapshot | null;
 };
 
 /** ObservationRecord (조회 응답) */
@@ -174,16 +206,35 @@ onSessionReset(() => {
   lastCatalog = FALLBACK_CATALOG;
 });
 
-function selections(codes: string[]): Selection[] {
-  const byCode = new Map(lastCatalog.codes.map((c) => [c.code, c]));
+/**
+ * 코드 → 이름. 기록 당시 항목표(catalog_snapshot)를 먼저 쓰고, 없을 때만 지금 코드표를 쓴다.
+ */
+function selections(codes: string[], snapshot?: CatalogSnapshot | null): Selection[] {
+  const byCode = new Map<string, { category: Category; label: string }>(lastCatalog.codes.map((c) => [c.code, c]));
+  for (const d of snapshot?.domains ?? []) {
+    if (!AREA_CODES.has(d.code)) continue;
+    for (const it of d.items) byCode.set(it.code, { category: d.code as AreaCode, label: it.label });
+  }
+  for (const it of snapshot?.strengths ?? []) byCode.set(it.code, { category: STRENGTH.code, label: it.label });
   return codes.map((code) => {
     const c = byCode.get(code);
     return { code, category: c?.category ?? (code[0] as Category), label: c?.label ?? code };
   });
 }
 
+function photoOf(r: ResultRaw): Pick<ObservationRecord, 'has_photo' | 'photo_id'> {
+  const visible = !!r.has_photo && !!r.photo_id;
+  return { has_photo: visible, photo_id: visible ? r.photo_id! : null };
+}
+
+/** 첨부 사진 주소. 볼 수 있는 사진이 없으면 null */
+export function observationPhotoPath(r: Pick<ObservationRecord, 'id' | 'has_photo' | 'photo_id'>): string | null {
+  if (!r.has_photo || !r.photo_id) return null;
+  return `/api/observations/${encodeURIComponent(r.id)}/photos/${encodeURIComponent(r.photo_id)}`;
+}
+
 function toRecord(r: ResultRaw, studentId: string, student: StudentInfo | null, own: boolean): ObservationRecord {
-  const obs = selections(r.item_codes);
+  const obs = selections(r.item_codes, r.catalog_snapshot);
   return {
     id: r.id,
     student_id: studentId,
@@ -191,15 +242,17 @@ function toRecord(r: ResultRaw, studentId: string, student: StudentInfo | null, 
     category: obs[0]?.category ?? null,
     content: null,
     created_at: r.created_at,
+    observed_at: r.observed_at || r.created_at,
     version: r.version ?? 1,
     can_edit: own,
     format: 'coded',
     observations: obs,
-    strengths: selections(r.strength_codes),
+    strengths: selections(r.strength_codes, r.catalog_snapshot),
     intensity: (r.intensity as Intensity | null) ?? null,
     place: r.place ?? null,
     place_other: r.place_other ?? null,
     memo: r.memo || null,
+    ...photoOf(r),
     support_status: null,
   };
 }
@@ -217,6 +270,8 @@ function body(data: ObservationData) {
     place: data.place,
     place_other: other,
     memo: data.memo,
+    // 관찰 시각은 고를 때만 보낸다(생략: 새 기록은 저장 시각, 고치기는 기존 시각 유지)
+    ...(data.observed_at && { observed_at: data.observed_at }),
   };
 }
 
@@ -232,7 +287,7 @@ export async function createObservation(
 ): Promise<ObservationRecord> {
   const r = await apiPost<ResultRaw>(
     '/api/observations',
-    { ...body(input), student: input.student },
+    { ...body(input), student: input.student, ...(input.photo && { photo: input.photo }) },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   );
   const record = toRecord(
@@ -247,7 +302,8 @@ export async function createObservation(
 
 /**
  * PUT /api/observations/{id} — 본인 기록 고치기. 항목·강점·장소·강도·메모를 통째로 바꾼다.
- * 관찰 시각·사진은 보내지 않아 그대로 둔다. 다른 곳에서 먼저 고쳤으면 409 RECORD_CHANGED.
+ * 관찰 시각은 넣었을 때만 바꾼다. photo 는 키를 빼면 기존 사진 유지, null 이면 제거, 값이 있으면 교체한다.
+ * 다른 곳에서 먼저 고쳤으면 409 RECORD_CHANGED.
  */
 export async function editObservation(
   id: string,
@@ -257,6 +313,7 @@ export async function editObservation(
   const r = await apiPut<ResultRaw>(`/api/observations/${encodeURIComponent(id)}`, {
     ...body(input),
     version: input.version,
+    ...(input.photo !== undefined && { photo: input.photo }),
   });
   const record = toRecord(r, previous.student_id, previous.student, true);
   created.set(record.id, record);
@@ -373,6 +430,7 @@ const MESSAGES: Record<string, string> = {
   RECORD_CHANGED: '다른 곳에서 먼저 고쳤어요. 최신 내용을 다시 불러왔어요. 확인한 뒤 다시 저장해주세요.',
   PLACE_OTHER_REQUIRED: '기타 장소를 적어주세요.',
   IDEMPOTENCY_CONFLICT: '이미 저장된 기록과 내용이 달라요. 다시 저장해주세요.',
+  BODY_TOO_LARGE: '사진이 너무 커요. 4MB 이하 사진으로 다시 붙여주세요.',
   INVALID_REQUEST: '입력한 내용을 확인해주세요.',
   CSRF_REJECTED: '보안 확인에 실패했어요. 잠시 후 다시 시도해주세요.',
   RATE_LIMITED: '요청이 너무 많아요. 잠시 후 다시 시도해주세요.',

@@ -2,26 +2,21 @@
  * 담임 반 관찰 통계. 서버에 담임용 통계 API 가 없어 앱에서 센다.
  *
  * 1. 반 명단: GET /api/students?scope=observation (학생 찾기와 같은 1분 캐시)
- * 2. 학생마다: GET /api/students/{id}/observations?limit=100&offset — 이번 학년도 기록, 최신순
- *    그 반 담임이면 누가 썼든 그 학생의 기록을 모두 준다(작성자 정보는 빼고). 그래서 다른 선생님이
- *    쓴 기록도 통계에 들어간다. 요청마다 서버 감사 기록(observation.read)에 학생별 열람이 남는다.
+ * 2. 반 기록: GET /api/observations/homeroom?limit=100&offset — 담당 반 학생의 이번 학년도 기록, 최신순.
+ *    학생마다 따로 부르지 않고 반 전체를 쪽 단위로 읽는다(homeroomRecords.ts). 누가 썼든 담당 반 기록을 모두 주고
+ *    작성자 정보는 빼고 준다. 그래서 다른 선생님이 쓴 기록도 통계에 들어간다.
+ *    한 쪽이라도 실패하면 일부만 센 통계 대신 오류를 보여준다. 명단에 없는 학생의 기록은 버린다.
  * 3. 받은 기록을 기간별로 센다 (summarize). 이름·학생 목록은 담임 화면에서만 쓰고 어디에도 저장하지 않는다.
  */
 import { fetchObservationCatalog } from '@/features/observation/api';
-import { AREAS, FALLBACK_CATALOG, STRENGTH, type AreaCode, type Intensity } from '@/features/observation/catalog';
+import { AREAS, FALLBACK_CATALOG, STRENGTH, type AreaCode } from '@/features/observation/catalog';
 import { fetchClassRoster } from '@/features/students/api';
 import type { Student } from '@/features/students/types';
 import { ApiError, apiGet } from '@/lib/api/client';
 
-/** 통계에 쓰는 기록 필드. 메모는 받지만 쓰지 않는다. */
-export type ClassRecord = {
-  id: string;
-  studentId: string;
-  createdAt: Date;
-  itemCodes: string[];
-  strengthCodes: string[];
-  intensity: Intensity | null;
-};
+import { collectHomeroomRecords, type ClassRecord, type RecordPage } from './homeroomRecords';
+
+export type { ClassRecord } from './homeroomRecords';
 
 export type ClassData = {
   grade: number;
@@ -29,100 +24,41 @@ export type ClassData = {
   gradeColor: string;
   students: Student[];
   records: ClassRecord[];
-  /** 권한이 없거나(404) 불러오지 못한 학생. 통계에서 빠진다 */
-  missing: Student[];
   /** 코드 → 이름 */
   labels: Record<string, string>;
   loadedAt: Date;
 };
 
-type RecordRaw = {
-  id: string;
-  student_id: string;
-  item_codes: string[];
-  strength_codes: string[];
-  intensity: string | null;
-  created_at: string;
-};
-
-/** 서버 한도(le=100) */
-const PAGE = 100;
-/** 한 학생에서 받을 최대 쪽 수. 이번 학년도 기록만 오므로 보통 1쪽이다 */
-const MAX_PAGES = 10;
-/** 한꺼번에 보내는 학생 요청 수 */
-const CONCURRENCY = 4;
-
-async function studentRecords(studentId: string): Promise<ClassRecord[]> {
-  const out: ClassRecord[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const q = new URLSearchParams({ limit: String(PAGE), offset: String(page * PAGE) });
-    const res = await apiGet<{ rows: RecordRaw[]; has_more: boolean }>(
-      `/api/students/${encodeURIComponent(studentId)}/observations?${q}`,
-    );
-    for (const r of res.rows) {
-      out.push({
-        id: r.id,
-        studentId,
-        createdAt: new Date(r.created_at),
-        itemCodes: r.item_codes ?? [],
-        strengthCodes: r.strength_codes ?? [],
-        intensity: r.intensity === 'LOW' || r.intensity === 'MEDIUM' || r.intensity === 'HIGH' ? r.intensity : null,
-      });
-    }
-    if (!res.has_more) break;
-  }
-  return out;
+function fetchHomeroomPage(limit: number, offset: number): Promise<RecordPage> {
+  const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return apiGet<RecordPage>(`/api/observations/homeroom?${q}`);
 }
-
-/** 순서를 지키며 limit 개씩 동시에 돌린다 */
-async function mapLimited<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
-/** 이 오류가 나면 다른 학생도 똑같이 실패하므로 바로 멈춘다 */
-const FATAL = new Set([
-  'AUTHENTICATION_REQUIRED',
-  'CAMPUS_NETWORK_REQUIRED',
-  'APP_DEVICE_REQUIRED',
-  'MFA_REQUIRED',
-  'FRESH_MFA_REQUIRED',
-  'NETWORK_ERROR',
-]);
 
 export async function fetchClassData(grade: number, classNo: number): Promise<ClassData> {
   const [roster, catalog] = await Promise.all([
     fetchClassRoster(grade, classNo),
     fetchObservationCatalog().catch(() => FALLBACK_CATALOG),
   ]);
-  const results = await mapLimited(roster.students, CONCURRENCY, async (s) => {
-    try {
-      return { student: s, records: await studentRecords(s.id) };
-    } catch (e) {
-      if (e instanceof ApiError && FATAL.has(e.code)) throw e;
-      return { student: s, records: null };
+  let result;
+  try {
+    result = await collectHomeroomRecords(
+      fetchHomeroomPage,
+      roster.students.map((s) => s.id),
+    );
+  } catch (e) {
+    // 담임 배정이 없으면 서버가 403 FORBIDDEN 을 준다. 명단 권한 오류와 구분해 알린다
+    if (e instanceof ApiError && e.status === 403 && e.code === 'FORBIDDEN') {
+      throw new ApiError('HOMEROOM_READ_DENIED', 403);
     }
-  });
-  const missing = results.filter((r) => r.records == null).map((r) => r.student);
-  // 반 전체를 하나도 못 읽었으면 권한 문제다. 빈 통계 대신 오류로 알린다
-  if (roster.students.length > 0 && missing.length === roster.students.length) {
-    throw new ApiError('HOMEROOM_READ_DENIED', 403);
+    throw e;
   }
+  if (result.truncated) throw new ApiError('HOMEROOM_TOO_MANY_RECORDS', 413);
   return {
     grade,
     classNo,
     gradeColor: roster.gradeColor,
     students: roster.students,
-    records: results.flatMap((r) => r.records ?? []),
-    missing,
+    records: result.records,
     labels: Object.fromEntries(catalog.codes.map((c) => [c.code, c.label])),
     loadedAt: new Date(),
   };
@@ -152,7 +88,7 @@ export type ClassStats = {
   records: number;
   /** 기록이 1건 이상 있는 학생 */
   observedStudents: number;
-  /** 통계에 들어간 학생 (권한 없는 학생 제외) */
+  /** 통계에 들어간 학생 (반 명단 전체) */
   countedStudents: number;
   highRecords: number;
   strengthRecords: number;
@@ -185,8 +121,8 @@ export function summarize(data: ClassData, period: Period, now = new Date()): Cl
   const from = period === '4w' ? new Date(thisWeek.getTime() - 3 * 7 * DAY) : null;
   const records = data.records.filter((r) => !from || r.createdAt >= from);
 
-  const missingIds = new Set(data.missing.map((s) => s.id));
-  const counted = data.students.filter((s) => !missingIds.has(s.id));
+  // 반 전체를 한 번에 읽고 실패하면 오류로 끝나므로, 명단의 학생은 모두 통계에 들어간다
+  const counted = data.students;
 
   const areaCount = new Map<string, number>();
   const itemCount = new Map<string, number>();
@@ -273,6 +209,7 @@ function monthlyTrend(records: ClassRecord[], now: Date): TrendBar[] {
 
 const MESSAGES: Record<string, string> = {
   HOMEROOM_READ_DENIED: '반 학생의 기록을 볼 권한이 없어요. 담임 배정이 맞는지 학교 관리자에게 확인해주세요.',
+  HOMEROOM_TOO_MANY_RECORDS: '반 기록이 너무 많아 통계를 만들지 못했어요. 학교 관리자에게 문의해주세요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 반 통계를 볼 수 있어요.',
   APP_DEVICE_REQUIRED: '등록된 앱 기기에서만 반 통계를 볼 수 있어요.',
   FORBIDDEN: '반 학생 목록을 볼 권한이 없어요. 학교 관리자에게 확인해주세요.',

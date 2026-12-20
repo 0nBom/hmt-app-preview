@@ -17,11 +17,11 @@ import {
 } from '@/features/observation/api';
 import {
   recordCodes,
-  recordDate,
   recordLabels,
   SUPPORT_BADGE,
   supportBadge,
 } from '@/features/observation/format';
+import { recordTimes, whenLabel } from '@/features/observation/time';
 import { openRecord } from '@/features/record/openRecord';
 import { parseStudentReference } from '@/features/students/api';
 import { useAsync } from '@/lib/useAsync';
@@ -206,6 +206,8 @@ function openEdit(record: ObservationRecord) {
 }
 
 function SavedPanel({ record }: { record: ObservationRecord }) {
+  // 관찰 시각을 따로 골랐을 때만 알려준다
+  const seenAt = recordTimes(record).saved ? whenLabel(record.observed_at) : null;
   const name = record.student?.display_name ?? '학생';
   const strengths = record.format === 'coded' && record.observations.length > 0 ? record.strengths.length : 0;
   const placed = parseStudentReference(record.student?.reference);
@@ -227,6 +229,7 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
       <Text style={styles.savedBody}>
         {name} 학생 · {recordLabels(record)}
         {strengths > 0 && `\n강점 ${strengths}개 함께 기록`}
+        {seenAt && `\n${seenAt}에 본 일로 기록`}
       </Text>
       <View style={styles.savedActions}>
         {record.can_edit && (
@@ -254,7 +257,8 @@ function SavedPanel({ record }: { record: ObservationRecord }) {
 function RecordRow({ record }: { record: ObservationRecord }) {
   const badge = supportBadge(record.support_status);
   const title = [record.student?.display_name ?? '학생', record.student?.reference].filter(Boolean).join(' · ');
-  const line = `${recordDate(record.created_at)} · ${recordCodes(record)}`;
+  const at = recordTimes(record);
+  const line = `${at.observed}${at.saved ? ' 관찰' : ''} · ${recordCodes(record)}`;
   const editable = record.can_edit;
 
   return (
@@ -262,7 +266,7 @@ function RecordRow({ record }: { record: ObservationRecord }) {
       disabled={!editable}
       onPress={() => openEdit(record)}
       accessibilityRole={editable ? 'button' : undefined}
-      accessibilityLabel={`${title}. ${line}. ${badge.label}${editable ? '. 눌러서 고치거나 지우기' : ''}`}
+      accessibilityLabel={`${title}. ${line}.${at.saved ? ` ${at.saved} 저장.` : ''} ${badge.label}${editable ? '. 눌러서 고치거나 지우기' : ''}`}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View style={styles.flex}>
@@ -272,7 +276,8 @@ function RecordRow({ record }: { record: ObservationRecord }) {
         <Text style={styles.rowSub} numberOfLines={1}>
           {line}
         </Text>
-        {editable && <Text style={styles.rowEdit}>고치기·지우기 ›</Text>}
+        {at.saved && <Text style={styles.rowSaved}>{at.saved} 저장</Text>}
+        {editable && <Text style={styles.rowEdit}>고치거나 지우기 ›</Text>}
       </View>
       <StatusBadge tone={badge.tone} label={badge.label} />
     </Pressable>
@@ -376,6 +381,7 @@ const styles = StyleSheet.create({
   },
   rowTitle: { fontSize: 15, fontWeight: '700' },
   rowSub: { fontSize: 12, color: colors.ink2, marginTop: 4 },
+  rowSaved: { fontSize: 11.5, color: colors.ink3, marginTop: 2 },
   rowPressed: { backgroundColor: colors.bg },
   rowEdit: { fontSize: 12, fontWeight: '700', color: colors.primaryInk, marginTop: 6 },
   badge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6, minWidth: 58, alignItems: 'center' },
