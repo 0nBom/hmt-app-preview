@@ -16,7 +16,10 @@
  *
  * 계정은 관리자가 발급한다(앱에서 가입하지 않는다. /api/auth/signup 은 410 ADMIN_ACCOUNT_REQUIRED).
  *   개발팀 CLI → 교육청 관리자 → 학교 관리자 → 교직원
- * 처음 켜기(아이디·일회용 코드·비밀번호 + 패스키)와 비밀번호 바꾸기는 패스키가 필요해서 웹에서 한다.
+ * 처음 켜기(아이디·일회용 코드·비밀번호 + 패스키)는 웹에서 한다.
+ * 관리자가 발급한 임시 비밀번호로 로그인하면 서버가 세션 없이 403 PASSWORD_CHANGE_REQUIRED 를 준다.
+ * 앱에서 새 비밀번호를 정하고(POST /api/auth/temporary-password/change) 그 비밀번호로 다시 로그인한다.
+ * 교육청 관리자는 기기 등록 대상이 아니라 비밀번호 뒤 패스키(next=PASSKEY)로 확인한다(passkey.ts).
  */
 import type { DutyCode } from '@/constants/duties';
 import { apiGet, apiPost, ApiError, markSignedOut, onSessionReset } from '@/lib/api/client';
@@ -97,6 +100,26 @@ export function currentUserId(): Promise<string> {
 /** POST /api/auth/login — 아이디는 서버가 소문자로 맞춘다. */
 export function login(loginId: string, password: string): Promise<{ state: 'PRIMARY_VERIFIED' }> {
   return apiPost('/api/auth/login', { login_id: loginId.trim(), password });
+}
+
+/** 비밀번호 최소 길이 (서버 PASSWORD_MIN_LENGTH) */
+export const PASSWORD_MIN_LENGTH = 10;
+
+/**
+ * POST /api/auth/temporary-password/change — 임시 비밀번호를 쓰고 새 비밀번호를 정한다(204).
+ * 세션은 생기지 않으니 새 비밀번호로 다시 로그인해야 한다.
+ * 임시 비밀번호가 틀리거나 만료됐으면 INVALID_LOGIN, 규칙에 맞지 않으면 PASSWORD_POLICY.
+ */
+export async function changeTemporaryPassword(
+  loginId: string,
+  temporaryPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await apiPost('/api/auth/temporary-password/change', {
+    login_id: loginId.trim(),
+    temporary_password: temporaryPassword,
+    new_password: newPassword,
+  });
 }
 
 /** GET /api/auth/session — 세션이 없으면 AUTHENTICATION_REQUIRED */
@@ -268,7 +291,19 @@ const MESSAGES: Record<string, string> = {
   DEVICE_LOGIN_FAILED: '지문·얼굴 로그인에 실패했어요. 아이디와 비밀번호로 로그인해주세요.',
   DEVICE_KEY_MISSING: '이 기기에 등록 키가 없어요. 앱을 다시 설치했거나 기기를 바꿨다면 학교 관리자에게 기기 초기화를 요청해주세요.',
   SESSION_CHANGED: '로그인 상태가 바뀌었어요. 처음부터 다시 로그인해주세요.',
-  PASSWORD_POLICY: '비밀번호는 10자 이상으로 정해주세요.',
+  PASSWORD_POLICY: '쓸 수 없는 비밀번호예요. 10자 이상으로, 아이디·임시 비밀번호·흔한 비밀번호와 다르게 정해주세요.',
+  PASSWORD_CHANGE_REQUIRED: '임시 비밀번호예요. 새 비밀번호를 정한 뒤 다시 로그인해주세요.',
+  TEMPORARY_PASSWORD_INVALID: '임시 비밀번호가 맞지 않거나 만료됐어요. 관리자에게 다시 발급받아주세요.',
+  PASSKEY_CANCELLED: '패스키 확인을 취소했어요.',
+  PASSKEY_NO_CREDENTIAL:
+    '이 휴대폰에 학맞통 패스키가 없어요. 웹에서 만든 패스키가 이 휴대폰(같은 Google·Apple 계정)에 동기화돼 있는지 확인해주세요.',
+  PASSKEY_UNAVAILABLE: '이 앱에서는 패스키를 쓸 수 없어요. 앱을 최신 버전으로 업데이트해주세요.',
+  PASSKEY_NO_ACTIVITY: '패스키 창을 띄우지 못했어요. 다시 시도해주세요.',
+  PASSKEY_INVALID_REQUEST: '패스키 요청 형식이 맞지 않아요. 앱을 업데이트한 뒤 다시 시도해주세요.',
+  PASSKEY_FAILED: '패스키를 확인하지 못했어요. 다시 시도해주세요.',
+  INVALID_CREDENTIAL: '이 계정의 패스키가 아니에요. 계정에 등록한 패스키로 확인해주세요.',
+  INVALID_CEREMONY: '패스키 확인 시간이 지났어요. 다시 시도해주세요.',
+  TRANSFER_CONFIRMATION_REQUIRED: '다른 기기에 로그인돼 있어요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 쓸 수 있어요.',
   STATE_CONFLICT: '계정 상태가 맞지 않아요. 처음부터 다시 로그인해주세요.',
   CSRF_REJECTED: '보안 확인에 실패했어요. 다시 시도해주세요.',

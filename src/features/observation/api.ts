@@ -1,22 +1,24 @@
 /**
- * 관찰 기록 API. 기준: hmt-backend hmt/api/routers/observations.py
- * - GET  /api/observation-form          학교급에 맞는 코드표
- * - POST /api/observations              기록 저장 (Idempotency-Key 헤더, 학생은 학년·반·번호·이름으로 지정)
- * - GET  /api/observations/{id}         기록 상세. 열람 권한(상담 직무·담임·개별 배정) 밖이거나
- *                                       현재 학년도 기록이 아니면 404. 작성자라는 사실만으로는 볼 수 없다.
+ * 관찰 기록 API. 기준: hmt-backend hmt/api/routers/observations.py, docs/observation-update.md
+ * - GET    /api/observation-form          학교급에 맞는 코드표(장소 포함)
+ * - POST   /api/observations              기록 저장 (Idempotency-Key 헤더, 학생은 학년·반·번호·이름으로 지정)
+ * - GET    /api/observations/mine         내가 쓴 기록(현재 학년도 활성 학적, 최신순, limit·offset)
+ * - GET    /api/observations/{id}         기록 상세. 본인 기록이거나 열람 권한이 있으면 볼 수 있다.
+ * - PUT    /api/observations/{id}         본인 기록 고치기. 학생 정보를 뺀 전체 값 + version
+ * - DELETE /api/observations/{id}?version 본인 기록 지우기. 204
  *
- * 서버에는 '내가 쓴 기록 목록'이 없다(GET /api/observations 는 405). 그래서 이 기기에서 저장한 기록의
- * ID만 계정별로 남겨 두고(myRecords.ts) 내 기록 화면은 그 ID를 서버에서 하나씩 다시 받는다.
- * 고치기 API 도 없어 앱에서 고치기는 하지 않는다.
+ * 내 기록은 서버 목록을 그대로 쓴다. 웹에서 쓴 기록, 앱을 다시 설치하거나 휴대폰을 바꾸기 전에 쓴 기록도 보인다.
+ * 고치기·지우기는 본인 기록에만 있다. 다른 곳에서 먼저 고쳤으면 서버가 409 RECORD_CHANGED 를 주고,
+ * 화면은 최신 기록을 다시 읽어 보여 준다.
  */
-import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPatch, apiPost, onSessionReset } from '@/lib/api/client';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
   DEFAULT_PLACES,
   FALLBACK_CATALOG,
+  OTHER_PLACE,
   STRENGTH,
   type AreaCode,
   type Category,
@@ -26,7 +28,6 @@ import {
   type Option,
   type Place,
 } from './catalog';
-import { listMyRecordIds, rememberMyRecord } from './myRecords';
 
 /** 기록 대상 학생. 서버는 학생 id 가 아니라 현재 학적(학년·반·번호)과 이름으로 찾는다. */
 export type ObservationStudent = { grade: number; class_no: number; student_no: number; name: string };
@@ -36,11 +37,13 @@ export type ObservationData = {
   strength_codes: string[];
   intensity: Intensity | null;
   place: Place | null;
+  /** place 가 '기타'(OTHER)일 때만 1~100자. 다른 장소면 null */
+  place_other: string | null;
   memo: string;
 };
 
 export type ObservationInput = ObservationData & { student: ObservationStudent };
-/** 고치기 요청 형식 (서버에 고치기 API 가 생기면 쓴다) */
+/** 고치기 요청 형식. 학생 정보는 보내지 않고 지금 version 을 함께 보낸다 */
 export type ObservationEdit = ObservationData & { version: number };
 
 export type Selection = { code: string; category: Category; label: string };
@@ -58,8 +61,9 @@ export type ObservationRecord = {
   category: Category | null;
   content: string | null;
   created_at: string;
+  /** 서버 기록 버전(1부터). 고치기·지우기에 그대로 보낸다 */
   version: number;
-  editable_until: string;
+  /** 본인 기록이라 고치기·지우기를 보여도 되는지. 내 기록 목록·방금 저장한 기록만 true */
   can_edit: boolean;
   /** coded: 항목 코드로 저장한 기록 / legacy: 목록 API 처럼 분류·본문만 있는 기록 */
   format: 'coded' | 'legacy';
@@ -67,10 +71,9 @@ export type ObservationRecord = {
   strengths: Selection[];
   intensity: Intensity | null;
   place: Place | null;
+  place_other: string | null;
   memo: string | null;
   support_status: SupportStatus;
-  /** 내가 저장했지만 지금 권한으로는 열 수 없는 기록(서버 404). 내용 없이 저장 시각만 있다. */
-  unavailable?: boolean;
 };
 
 export type ObservationPage = {
@@ -110,12 +113,14 @@ function toCatalog(form: ObservationForm): ObservationCatalog {
     const picked = list.filter((o) => allowed.has(o.code)) as Option<T>[];
     return picked.length ? picked : defaults;
   };
+  // 장소는 서버가 준 목록을 거르지 않고 그대로 쓴다(운동장·화장실·담벼락·강당처럼 늘어난 장소도 보이게)
+  const places = (form.places ?? []).filter((o) => o?.code && o.label);
   return {
     school_level: form.school_level,
     codes,
     areaTitles,
     intensities: known(form.intensities, DEFAULT_INTENSITIES),
-    places: known(form.places, DEFAULT_PLACES),
+    places: places.length ? places : DEFAULT_PLACES,
   };
 }
 
@@ -139,15 +144,24 @@ export async function observationCodeLabels(codes: string[]): Promise<Record<str
 
 // ---- 저장 ----
 
-type CreatedRaw = {
+/** ObservationResult (POST·PUT 응답) */
+type ResultRaw = {
   id: string;
   item_codes: string[];
   strength_codes: string[];
   intensity: string | null;
   place: string | null;
+  place_other?: string | null;
+  version?: number;
   memo: string;
   created_at: string;
+  observed_at?: string;
 };
+
+/** ObservationRecord (조회 응답) */
+type RecordRaw = ResultRaw & { student_id: string; academic_year: number };
+
+type StudentInfo = { id: string; reference: string; display_name: string };
 
 /**
  * 이번 로그인에서 방금 저장한 기록. 저장 완료 화면에 바로 보여 주려고 잠깐 들고 있다
@@ -168,6 +182,44 @@ function selections(codes: string[]): Selection[] {
   });
 }
 
+function toRecord(r: ResultRaw, studentId: string, student: StudentInfo | null, own: boolean): ObservationRecord {
+  const obs = selections(r.item_codes);
+  return {
+    id: r.id,
+    student_id: studentId,
+    student,
+    category: obs[0]?.category ?? null,
+    content: null,
+    created_at: r.created_at,
+    version: r.version ?? 1,
+    can_edit: own,
+    format: 'coded',
+    observations: obs,
+    strengths: selections(r.strength_codes),
+    intensity: (r.intensity as Intensity | null) ?? null,
+    place: r.place ?? null,
+    place_other: r.place_other ?? null,
+    memo: r.memo || null,
+    support_status: null,
+  };
+}
+
+/**
+ * 서버로 보낼 본문. 기타가 아니면 place_other 를 빼고(null), 기타면 앞뒤 공백을 지운 값을 보낸다.
+ * 어려움 항목이 없는 기록(강점만)은 강도를 보내지 않는다. 강도는 어려움의 정도다.
+ */
+function body(data: ObservationData) {
+  const other = data.place === OTHER_PLACE ? (data.place_other ?? '').trim() || null : null;
+  return {
+    item_codes: data.item_codes,
+    strength_codes: data.strength_codes,
+    intensity: data.item_codes.length ? data.intensity : null,
+    place: data.place,
+    place_other: other,
+    memo: data.memo,
+  };
+}
+
 /**
  * POST /api/observations
  * 같은 Idempotency-Key 로 같은 내용을 다시 보내면 서버가 같은 기록을 돌려준다(재시도 안전).
@@ -178,63 +230,46 @@ export async function createObservation(
   idempotencyKey: string,
   studentInfo: { id: string; reference: string },
 ): Promise<ObservationRecord> {
-  const r = await apiPost<CreatedRaw>('/api/observations', input, {
-    headers: { 'Idempotency-Key': idempotencyKey },
-  });
-  const obs = selections(r.item_codes);
-  const record: ObservationRecord = {
-    id: r.id,
-    student_id: studentInfo.id,
-    student: { id: studentInfo.id, reference: studentInfo.reference, display_name: input.student.name },
-    category: obs[0]?.category ?? null,
-    content: null,
-    created_at: r.created_at,
-    version: 0,
-    editable_until: r.created_at,
-    can_edit: false,
-    format: 'coded',
-    observations: obs,
-    strengths: selections(r.strength_codes),
-    intensity: (r.intensity as Intensity | null) ?? null,
-    place: (r.place as Place | null) ?? null,
-    memo: r.memo || null,
-    support_status: null,
-  };
+  const r = await apiPost<ResultRaw>(
+    '/api/observations',
+    { ...body(input), student: input.student },
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  const record = toRecord(
+    r,
+    studentInfo.id,
+    { id: studentInfo.id, reference: studentInfo.reference, display_name: input.student.name },
+    true,
+  );
   created.set(record.id, record);
-  // 내 기록 화면에서 다시 찾을 수 있게 ID만 남긴다. 실패해도 저장은 끝났다
-  await currentUserId()
-    .then((uid) => rememberMyRecord(uid, { id: record.id, at: record.created_at }))
-    .catch(() => undefined);
   return record;
 }
 
-/** 서버에 고치기 API 가 없다. 서버 기록은 can_edit 이 false 라 화면에서 고치기로 들어오지 않는다. */
-export async function editObservation(_id: string, _input: ObservationEdit): Promise<ObservationRecord> {
-  throw new ApiError('EDIT_NOT_SUPPORTED', 0);
+/**
+ * PUT /api/observations/{id} — 본인 기록 고치기. 항목·강점·장소·강도·메모를 통째로 바꾼다.
+ * 관찰 시각·사진은 보내지 않아 그대로 둔다. 다른 곳에서 먼저 고쳤으면 409 RECORD_CHANGED.
+ */
+export async function editObservation(
+  id: string,
+  input: ObservationEdit,
+  previous: ObservationRecord,
+): Promise<ObservationRecord> {
+  const r = await apiPut<ResultRaw>(`/api/observations/${encodeURIComponent(id)}`, {
+    ...body(input),
+    version: input.version,
+  });
+  const record = toRecord(r, previous.student_id, previous.student, true);
+  created.set(record.id, record);
+  return record;
 }
 
-type RecordRaw = CreatedRaw & { student_id: string; academic_year: number };
-
-function fromServer(r: RecordRaw, student: { id: string; reference: string; display_name: string } | null): ObservationRecord {
-  const obs = selections(r.item_codes);
-  return {
-    id: r.id,
-    student_id: r.student_id,
-    student,
-    category: obs[0]?.category ?? null,
-    content: null,
-    created_at: r.created_at,
-    version: 0,
-    editable_until: r.created_at,
-    can_edit: false,
-    format: 'coded',
-    observations: obs,
-    strengths: selections(r.strength_codes),
-    intensity: (r.intensity as Intensity | null) ?? null,
-    place: (r.place as Place | null) ?? null,
-    memo: r.memo || null,
-    support_status: null,
-  };
+/**
+ * DELETE /api/observations/{id}?version= — 본인 기록 지우기(204). 조회·통계에서 빠진다.
+ * 확정된 회의 자료는 그때 내용 그대로 남는다. 다른 곳에서 먼저 고쳤으면 409 RECORD_CHANGED.
+ */
+export async function deleteObservation(id: string, version: number): Promise<void> {
+  await apiDelete(`/api/observations/${encodeURIComponent(id)}?version=${encodeURIComponent(String(version))}`);
+  created.delete(id);
 }
 
 async function studentsById() {
@@ -243,69 +278,44 @@ async function studentsById() {
 }
 
 /**
- * 기록 상세. 방금 저장한 기록(저장 완료 화면)이 아니면 서버에서 받아 열람 권한을 그때 확인한다.
- * 권한 밖·없는 기록은 NOT_FOUND.
+ * 기록 상세. 서버에서 받아 열람 권한을 그때 확인한다. 본인 기록·열람 권한 밖·없는 기록은 NOT_FOUND.
+ * own: 내 기록에서 연 기록(고치기·지우기를 보인다). fresh: 방금 저장한 값 대신 서버의 최신 값을 받는다.
  */
-export async function fetchObservation(id: string): Promise<ObservationRecord> {
+export async function fetchObservation(
+  id: string,
+  { own = false, fresh = false }: { own?: boolean; fresh?: boolean } = {},
+): Promise<ObservationRecord> {
   const just = created.get(id);
-  if (just) return just;
+  if (just && !fresh) return { ...just, can_edit: own || just.can_edit };
   await ensureCatalog();
   const [r, byId] = await Promise.all([
     apiGet<RecordRaw>(`/api/observations/${encodeURIComponent(id)}`),
     studentsById(),
   ]);
-  return fromServer(r, byId.get(r.student_id) ?? null);
+  const record = toRecord(r, r.student_id, byId.get(r.student_id) ?? null, own || !!just);
+  if (just) created.set(id, record);
+  return record;
 }
 
 // ---- 목록 ----
 
-/** 한 번에 서버에서 다시 받는 기록 수. 기록마다 요청이 하나씩 나간다. */
-const PAGE_SIZE = 10;
-
-function unavailableRecord(id: string, at: string): ObservationRecord {
-  return {
-    id,
-    student_id: '',
-    student: null,
-    category: null,
-    content: null,
-    created_at: at,
-    version: 0,
-    editable_until: at,
-    can_edit: false,
-    format: 'legacy',
-    observations: [],
-    strengths: [],
-    intensity: null,
-    place: null,
-    memo: null,
-    support_status: null,
-    unavailable: true,
-  };
-}
+/** 내 기록 한 페이지 크기 */
+const MY_PAGE_SIZE = 20;
 
 /**
- * 내 기록(최근 30일, 최신순). 이 기기에서 저장한 기록 ID를 서버에서 하나씩 다시 받는다.
- * `before` 는 앞 페이지의 next_cursor. 지금 권한으로 열 수 없는 기록은 unavailable 로 돌려준다.
+ * GET /api/observations/mine?limit&offset — 내가 쓴 기록(현재 학년도 활성 학적, 최신순).
+ * 웹에서 쓴 기록과 다른 휴대폰·재설치 전에 쓴 기록도 함께 온다. `before` 는 앞 페이지의 next_cursor(offset).
  */
 export async function fetchMyObservations(before?: string): Promise<ObservationPage> {
-  const entries = await listMyRecordIds(await currentUserId());
-  const start = Math.max(0, Number(before) || 0);
-  const slice = entries.slice(start, start + PAGE_SIZE);
+  const offset = Math.max(0, Number(before) || 0);
   await ensureCatalog();
-  const byId = await studentsById();
-  const observations = await Promise.all(
-    slice.map(async (e) => {
-      try {
-        const r = await apiGet<RecordRaw>(`/api/observations/${encodeURIComponent(e.id)}`);
-        return fromServer(r, byId.get(r.student_id) ?? null);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return unavailableRecord(e.id, e.at);
-        throw err;
-      }
-    }),
-  );
-  const next = start + PAGE_SIZE < entries.length ? String(start + PAGE_SIZE) : null;
+  const q = new URLSearchParams({ limit: String(MY_PAGE_SIZE), offset: String(offset) });
+  const [page, byId] = await Promise.all([
+    apiGet<{ rows: RecordRaw[]; has_more: boolean }>(`/api/observations/mine?${q}`),
+    studentsById(),
+  ]);
+  const observations = page.rows.map((r) => toRecord(r, r.student_id, byId.get(r.student_id) ?? null, true));
+  const next = page.has_more ? String(offset + page.rows.length) : null;
   return { observations, next_cursor: next, has_more: next != null };
 }
 
@@ -327,7 +337,7 @@ export async function fetchStudentObservations(studentId: string, offset = 0): P
     studentsById(),
   ]);
   return {
-    observations: page.rows.map((r) => fromServer(r, byId.get(r.student_id) ?? null)),
+    observations: page.rows.map((r) => toRecord(r, r.student_id, byId.get(r.student_id) ?? null, false)),
     next_offset: page.has_more ? offset + page.rows.length : null,
   };
 }
@@ -357,12 +367,11 @@ const MESSAGES: Record<string, string> = {
   MFA_REQUIRED: '2차 인증이 필요해요. 다시 로그인해주세요.',
   APP_DEVICE_REQUIRED: '등록된 앱 기기에서만 기록할 수 있어요.',
   CAMPUS_NETWORK_REQUIRED: '학교망에 연결해야 기록할 수 있어요.',
-  FORBIDDEN: '계정 승인 전이라 관찰 기록을 남길 수 없어요.',
+  FORBIDDEN: '지금은 관찰 기록을 쓸 권한이 없어요. 학교 관리자에게 확인해주세요.',
   NOT_FOUND: '학년·반·번호와 이름이 맞는 학생을 찾지 못했어요.',
   STUDENT_INFO_MISSING: '학생의 학년·반·번호를 알 수 없어요. 학생 찾기에서 다시 골라주세요.',
-  EDIT_NOT_SUPPORTED: '저장한 기록은 고칠 수 없어요.',
-  EDIT_WINDOW_CLOSED: '저장하고 5분이 지나 더 고칠 수 없어요.',
-  RECORD_CHANGED: '다른 곳에서 먼저 고쳤어요. 내 기록에서 다시 열어주세요.',
+  RECORD_CHANGED: '다른 곳에서 먼저 고쳤어요. 최신 내용을 다시 불러왔어요. 확인한 뒤 다시 저장해주세요.',
+  PLACE_OTHER_REQUIRED: '기타 장소를 적어주세요.',
   IDEMPOTENCY_CONFLICT: '이미 저장된 기록과 내용이 달라요. 다시 저장해주세요.',
   INVALID_REQUEST: '입력한 내용을 확인해주세요.',
   CSRF_REJECTED: '보안 확인에 실패했어요. 잠시 후 다시 시도해주세요.',

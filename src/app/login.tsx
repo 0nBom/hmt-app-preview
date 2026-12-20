@@ -7,6 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Description, Text, Title } from '@/components/Text';
 import { TextField, type TextInputRef } from '@/components/TextField';
 import { colors, radius } from '@/constants/theme';
+import { PASSWORD_MIN_LENGTH } from '@/features/auth/api';
 import { onConnectCode, takePendingConnectCode } from '@/features/auth/appLink';
 import { QrScanner } from '@/features/auth/QrScanner';
 import { useSignIn } from '@/features/auth/useSignIn';
@@ -23,7 +24,8 @@ const NOTICES: Record<string, string> = {
  * 학교 계정 로그인.
  * 휴대폰 앱: 처음에는 웹에서 "앱 연결"로 띄운 QR을 읽어 이 휴대폰을 연결한다(scan).
  * 그다음부터는 지문·얼굴만 확인하고 들어온다(biometric). 아이디·비밀번호 로그인은 보조 수단이다.
- * 앱은 패스키를 쓰지 않는다. 계정 처음 켜기와 비밀번호 바꾸기는 웹에서 한다.
+ * 교육청 관리자는 아이디·비밀번호 다음에 패스키로 확인한다(passkey). 계정 처음 켜기는 웹에서 한다.
+ * 임시 비밀번호로 로그인하면 여기서 새 비밀번호를 정하고 다시 로그인한다(change-password).
  */
 export default function LoginScreen() {
   // 시스템 카메라로 연 앱 연결 링크(/app/connect)에서 넘어왔으면 그 코드로 바로 연결한다
@@ -52,6 +54,9 @@ export default function LoginScreen() {
     void (flow.step === 'unlock' ? unlock() : signInWithBiometric());
   }, [flow.step, signInWithBiometric, unlock]);
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPassword2, setNewPassword2] = useState('');
+  const newPassword2Ref = useRef<TextInputRef>(null);
   // 입력 오류는 제출을 눌러 본 단계에서만 보여준다
   const [triedStep, setTriedStep] = useState<string | null>(null);
   const tried = triedStep === flow.step;
@@ -228,9 +233,133 @@ export default function LoginScreen() {
           <Title>휴대폰 앱에서 연결해주세요</Title>
           <Description>
             이 계정은 아직 연결된 기기가 없어요. 학맞통 웹에서 앱 연결 QR을 띄우고 휴대폰 앱으로 읽어 연결해주세요.
-            앱은 패스키를 쓰지 않아서 여기서는 더 진행할 수 없어요.
+            웹 미리보기에서는 패스키를 쓸 수 없어서 여기서는 더 진행할 수 없어요.
           </Description>
           {noticeBox}
+        </Screen>
+      );
+
+    case 'change-password': {
+      const tooShort = newPassword.length < PASSWORD_MIN_LENGTH;
+      const mismatch = newPassword !== newPassword2;
+      const submit = () => {
+        setTried(true);
+        if (tooShort || mismatch) return;
+        flow.changePassword(newPassword);
+      };
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '바꾸는 중…' : '새 비밀번호로 바꾸기'}
+                disabled={flow.busy}
+                onPress={submit}
+              />
+              <LinkButton
+                label="처음으로"
+                onPress={() => {
+                  setNewPassword('');
+                  setNewPassword2('');
+                  setPassword('');
+                  flow.goTo('credentials');
+                }}
+              />
+            </>
+          }
+        >
+          <Title>새 비밀번호를 정해주세요</Title>
+          <Description>
+            관리자가 발급한 임시 비밀번호로 로그인했어요. 앞으로 쓸 비밀번호를 정하면 그 비밀번호로 바로 다시 로그인해요.
+          </Description>
+          {noticeBox}
+          <TextField
+            label="새 비밀번호"
+            help={`${PASSWORD_MIN_LENGTH}자 이상. 아이디나 임시 비밀번호와 다르게 정해주세요.`}
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            value={newPassword}
+            onChangeText={setNewPassword}
+            returnKeyType="next"
+            onSubmitEditing={() => newPassword2Ref.current?.focus()}
+            error={tried && tooShort ? `${PASSWORD_MIN_LENGTH}자 이상으로 정해주세요.` : undefined}
+          />
+          <TextField
+            ref={newPassword2Ref}
+            label="새 비밀번호 확인"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            value={newPassword2}
+            onChangeText={setNewPassword2}
+            returnKeyType="go"
+            onSubmitEditing={submit}
+            error={tried && !tooShort && mismatch ? '두 비밀번호가 달라요.' : undefined}
+          />
+        </Screen>
+      );
+    }
+
+    case 'passkey':
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '확인하는 중…' : '패스키로 확인'}
+                disabled={flow.busy}
+                onPress={() => flow.confirmPasskey()}
+              />
+              <LinkButton
+                label="학교 선생님: 웹에 뜬 QR로 연결하기"
+                onPress={() => {
+                  setScanHint(null);
+                  setScanKey((k) => k + 1);
+                  flow.linkWithQr();
+                }}
+              />
+            </>
+          }
+        >
+          <Title>패스키로 확인해주세요</Title>
+          <Description>
+            교육청 관리자 계정은 웹에서 만든 패스키로 확인하면 관할 학교 통계로 들어가요. 학교 선생님은 패스키 대신 웹에
+            뜬 QR로 이 휴대폰을 연결해주세요.
+          </Description>
+          {noticeBox}
+          {flow.busy && (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          )}
+        </Screen>
+      );
+
+    case 'passkey-transfer':
+      return (
+        <Screen
+          footer={
+            <>
+              {footerError}
+              <Button
+                label={flow.busy ? '확인하는 중…' : '이 휴대폰으로 로그인'}
+                disabled={flow.busy}
+                onPress={() => flow.confirmPasskey(true)}
+              />
+              <LinkButton label="취소" onPress={() => flow.goTo('credentials')} />
+            </>
+          }
+        >
+          <Title>다른 기기에 로그인돼 있어요</Title>
+          <Description>
+            이 계정은 한 기기에서만 로그인할 수 있어요. 이 휴대폰으로 로그인하면 다른 기기의 로그인은 끝나요. 패스키를 한
+            번 더 확인해요.
+          </Description>
         </Screen>
       );
 

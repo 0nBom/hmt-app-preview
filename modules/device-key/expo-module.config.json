@@ -1,9 +1,9 @@
 {
   "platforms": ["android", "apple"],
   "apple": {
-    "modules": ["DeviceKeyModule"]
+    "modules": ["DeviceKeyModule", "PasskeyModule"]
   },
   "android": {
-    "modules": ["expo.modules.devicekey.DeviceKeyModule"]
+    "modules": ["expo.modules.devicekey.DeviceKeyModule", "expo.modules.devicekey.PasskeyModule"]
   }
 }

@@ -44,6 +44,7 @@ import { fetchMyObservations } from '@/features/observation/api';
 import { openRecord } from '@/features/record/openRecord';
 import { homeroomOf } from '@/features/auth/api';
 import { useAuth } from '@/features/auth/AuthContext';
+import { NO_WRITE_ACCESS, useWriteAccess } from '@/features/auth/staffAccess';
 import { getDuties } from '@/constants/duties';
 import { STUDENT_PHOTOS_AVAILABLE } from '@/features/students/api';
 import { toStudentParams } from '@/features/students/student';
@@ -80,6 +81,9 @@ export default function HomeScreen() {
     }, [reload]),
   );
   const recent = mine.state === 'ready' ? recentStudents(mine.data.observations) : [];
+  // 쓰기 권한이 없으면 바로 기록하는 버튼(내 반·최근 학생)을 감추고 안내한다. 화면에 돌아올 때마다 다시 확인한다
+  const { canWrite } = useWriteAccess();
+  const writable = canWrite !== false;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -93,6 +97,11 @@ export default function HomeScreen() {
             오늘 마음에 걸린 학생이 있나요?
           </Text>
 
+          {!writable && (
+            <View style={styles.noWrite} accessibilityLiveRegion="polite">
+              <Text style={styles.noWriteText}>{NO_WRITE_ACCESS} 학생 찾기와 위기 신호 알리기는 그대로 쓸 수 있어요.</Text>
+            </View>
+          )}
           <PushOffCard />
           <InboxCard />
           <MeetingAlertsCard />
@@ -144,7 +153,7 @@ export default function HomeScreen() {
           {myClasses.length > 0 && (
             <Section title="내 반">
               <View style={styles.chips}>
-                {myClasses.map((c) => (
+                {writable && myClasses.map((c) => (
                   <Pressable
                     key={c}
                     accessibilityRole="button"
@@ -180,7 +189,7 @@ export default function HomeScreen() {
             </Section>
           )}
 
-          {recent.length > 0 && (
+          {writable && recent.length > 0 && (
             <Section title="최근 기록한 학생">
               <View style={styles.students}>
                 {recent.map((s) => (
@@ -467,6 +476,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const AVATAR = 56;
 
 const styles = StyleSheet.create({
+  noWrite: { backgroundColor: colors.blueSoft, borderRadius: radius.md, padding: 12, marginTop: 14 },
+  noWriteText: { fontSize: 12.5, lineHeight: 18, color: colors.blueInk },
   safe: { flex: 1, backgroundColor: colors.surface, alignItems: 'center' },
   frame: { flex: 1, width: '100%', maxWidth: MAX_APP_WIDTH, backgroundColor: colors.bg },
   flex: { flex: 1 },

@@ -10,7 +10,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "kr.onbom.hmt",
       "associatedDomains": [
-        "applinks:app.hmt.kro.kr"
+        "applinks:app.hmt.kro.kr",
+        "webcredentials:hmt.kro.kr"
       ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,

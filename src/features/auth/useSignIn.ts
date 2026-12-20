@@ -2,8 +2,9 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { isEducationAdmin } from '@/features/education/stats';
 import { ApiError } from '@/lib/api/client';
-import { authErrorMessage, fetchSession, login, type Session } from './api';
+import { authErrorMessage, changeTemporaryPassword, fetchSession, login, type Session } from './api';
 import { useAuth } from './AuthContext';
 import {
   appLockEnabled,
@@ -20,10 +21,12 @@ import {
   upgradeToBiometricKey,
   verifyAppDevice,
 } from './deviceKey';
+import { passkeyAvailable, signInWithPasskey } from './passkey';
 
 /**
- * 앱은 패스키를 쓰지 않는다. 패스키는 웹 전용이고, 앱의 2차 인증은 기기 키 서명이다.
- * 계정 처음 켜기(일회용 코드 + 패스키)와 비밀번호 바꾸기도 패스키가 필요해서 웹에서 한다.
+ * 학교 교직원의 2차 인증은 기기 키 서명이다(웹 QR로 연결한 휴대폰).
+ * 교육청 관리자는 기기 등록 대상이 아니라서 비밀번호 다음에 패스키로 확인하고 관할 학교 통계로 간다.
+ * 계정 처음 켜기(일회용 코드 + 패스키)는 웹에서 한다.
  *
  * credentials:   아이디·비밀번호
  * app-device:    이 기기를 처음 등록 (기기 키를 만들어 공개키 등록 + 서명). 자동으로 진행
@@ -40,6 +43,11 @@ import {
  *                서버는 로그인 뒤 120초 안에만 키 교체를 받는다.
  * unlock:        앱 잠금. 한 번 로그인한 휴대폰은 서버 세션이 남아 있어도 지문·얼굴을 확인해야 들어간다(토스처럼).
  *                비밀번호 없는 로그인(biometric)을 못 쓰는 계정·서버에서도 이 휴대폰에서 확인한다. 실패하면 아이디·비밀번호로 간다.
+ * change-password: 관리자가 발급한 임시 비밀번호로 로그인했다(서버 403 PASSWORD_CHANGE_REQUIRED, 세션 없음).
+ *                새 비밀번호를 정하면 그 비밀번호로 바로 다시 로그인한다.
+ * passkey:       서버가 비밀번호 다음에 패스키를 요구한다(next=PASSKEY). 교육청 관리자는 패스키로 확인하고,
+ *                학교 선생님은 기존처럼 웹 QR로 이 휴대폰을 연결한다. 패스키를 못 쓰는 빌드면 바로 QR로 간다.
+ * passkey-transfer: 다른 기기에 이미 로그인돼 있다(409 TRANSFER_CONFIRMATION_REQUIRED). 옮길지 묻는다.
  */
 export type SignInStep =
   | 'checking'
@@ -50,7 +58,10 @@ export type SignInStep =
   | 'web-required'
   | 'biometric'
   | 'offer-biometric'
-  | 'unlock';
+  | 'unlock'
+  | 'change-password'
+  | 'passkey'
+  | 'passkey-transfer';
 
 /** 서버가 패스키를 요구할 때 갈 곳. 휴대폰은 QR 연결, 웹 미리보기는 안내 화면 */
 const NEEDS_LINK_STEP: SignInStep = Platform.OS === 'web' ? 'web-required' : 'scan';
@@ -81,6 +92,15 @@ export function useSignIn(initialCode?: string) {
   /** 마지막으로 로그인한 아이디 (아이디 입력칸 미리 채우기) */
   const [lastLoginId, setLastLoginId] = useState<string | null>(null);
   const alive = useRef(true);
+  /** change-password 단계에서 쓸 아이디·임시 비밀번호. 바꾸거나 다른 단계로 가면 지운다 */
+  const temporary = useRef<{ loginId: string; password: string } | null>(null);
+
+  /**
+   * 로그인을 마친 뒤 갈 첫 화면. 교육청 관리자는 관할 학교 통계, 그 밖에는 홈.
+   * 관할 학교 목록을 읽을 수 있는지로 고른다. 확인하지 못하면 홈으로 간다(홈의 API 가 다시 권한을 본다).
+   */
+  const landing = async (): Promise<'/home' | '/education/stats'> =>
+    (await isEducationAdmin().catch(() => false)) ? '/education/stats' : '/home';
 
   /**
    * 서버가 알려준 다음 단계로 간다. 기기 단계는 사용자 동작 없이 바로 진행하고 다시 세션을 확인한다.
@@ -99,9 +119,13 @@ export function useSignIn(initialCode?: string) {
           setStep('offer-biometric');
           if (!(await tryEnableBiometric())) return;
         }
-        router.replace('/home');
+        router.replace(await landing());
         return;
       case 'PASSKEY':
+        // 교육청 관리자는 패스키로 확인한다. 이 빌드에서 패스키를 못 쓰면 기존처럼 QR 연결로 간다
+        if (await passkeyAvailable()) setStep('passkey');
+        else needsLink();
+        return;
       case 'REGISTER_DEVICE':
         needsLink();
         return;
@@ -171,9 +195,83 @@ export function useSignIn(initialCode?: string) {
   const signIn = (loginId: string, password: string) =>
     run(async () => {
       setNotice(null);
-      await login(loginId, password);
+      temporary.current = null;
+      try {
+        await login(loginId, password);
+      } catch (e) {
+        // 임시 비밀번호: 세션 없이 403. 새 비밀번호를 정하는 단계로 간다
+        if (e instanceof ApiError && e.code === 'PASSWORD_CHANGE_REQUIRED') {
+          temporary.current = { loginId: loginId.trim(), password };
+          setNotice(authErrorMessage(e));
+          setStep('change-password');
+          return;
+        }
+        throw e;
+      }
       await follow(await fetchSession(), true);
     });
+
+  /**
+   * change-password: 임시 비밀번호를 쓰고 새 비밀번호를 정한 뒤, 새 비밀번호로 바로 다시 로그인한다.
+   * 다시 로그인하다 막히면(기기 연결 필요 등) 그다음 단계는 평소 로그인과 같다.
+   */
+  const changePassword = (newPassword: string) =>
+    run(async () => {
+      const t = temporary.current;
+      if (!t) {
+        setStep('credentials');
+        return;
+      }
+      try {
+        await changeTemporaryPassword(t.loginId, t.password, newPassword);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'INVALID_LOGIN') {
+          throw new ApiError('TEMPORARY_PASSWORD_INVALID', e.status);
+        }
+        throw e;
+      }
+      temporary.current = null;
+      setNotice('새 비밀번호로 바꿨어요. 이 비밀번호로 다시 로그인할게요.');
+      try {
+        await login(t.loginId, newPassword);
+      } catch (e) {
+        setStep('credentials');
+        setNotice('새 비밀번호로 바꿨어요. 새 비밀번호로 다시 로그인해주세요.');
+        throw e;
+      }
+      setNotice(null);
+      await follow(await fetchSession(), true);
+    });
+
+  /**
+   * passkey: 휴대폰 패스키로 확인해 세션을 켠다(교육청 관리자).
+   * 다른 기기에 로그인돼 있으면 passkey-transfer 에서 묻고 approveTransfer 로 다시 부른다.
+   */
+  const confirmPasskey = (approveTransfer = false) =>
+    run(async () => {
+      setNotice(null);
+      try {
+        await signInWithPasskey(approveTransfer);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'TRANSFER_CONFIRMATION_REQUIRED') {
+          setStep('passkey-transfer');
+          return;
+        }
+        if (e instanceof ApiError && e.code === 'PASSKEY_CANCELLED') {
+          setStep('passkey');
+          return;
+        }
+        setStep('passkey');
+        throw e;
+      }
+      await follow(await fetchSession(), true);
+    });
+
+  /** passkey: 학교 선생님은 패스키 대신 웹 QR로 이 휴대폰을 연결한다 */
+  const linkWithQr = () => {
+    setError(null);
+    needsLink();
+  };
 
   /**
    * 지문·얼굴로 로그인 (비밀번호 없음). 실패하거나 취소하면 아이디·비밀번호 화면으로 간다
@@ -323,6 +421,7 @@ export function useSignIn(initialCode?: string) {
   const goTo = (s: SignInStep) => {
     setError(null);
     setNotice(null);
+    if (s !== 'change-password') temporary.current = null;
     setStep(s);
   };
 
@@ -342,5 +441,8 @@ export function useSignIn(initialCode?: string) {
     recheck,
     startStep,
     goTo,
+    changePassword,
+    confirmPasskey,
+    linkWithQr,
   };
 }

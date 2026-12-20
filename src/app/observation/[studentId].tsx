@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,6 +21,7 @@ import { ApiError } from '@/lib/api/client';
 import {
   apiErrorCode,
   createObservation,
+  deleteObservation,
   editObservation,
   newRequestId,
   observationErrorMessage,
@@ -29,6 +31,7 @@ import {
 import {
   AREAS,
   LIMITS,
+  OTHER_PLACE,
   STRENGTH,
   type AreaCode,
   type Category,
@@ -38,8 +41,8 @@ import {
   type Place,
 } from '@/features/observation/catalog';
 import { CodeButton, Pill, StrengthButton } from '@/features/observation/Choice';
+import { NO_WRITE_ACCESS, useWriteAccess } from '@/features/auth/staffAccess';
 import { useObservationCatalog } from '@/features/observation/useObservationCatalog';
-import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { useObservationRecord } from '@/features/observation/useObservationRecord';
 import { StudentHeader } from '@/features/students/StudentHeader';
 import { useStudentParams, type StudentRef } from '@/features/students/student';
@@ -47,20 +50,38 @@ import { useStudentParams, type StudentRef } from '@/features/students/student';
 const GUTTER = 16;
 
 /**
- * 4. 10초 관찰 기록 (영역 코드 · 항목 · 강점)
- * `edit` 파라미터가 있으면 저장 후 5분 안의 기록을 고친다.
+ * 4. 10초 관찰 기록 (영역 코드 · 항목 · 강도 · 장소 · 메모 · 강점)
+ * `edit` 파라미터가 있으면 내 기록을 고치거나 지운다(본인 기록만, 기간 제한 없음).
  */
 export default function ObservationScreen() {
   const student = useStudentParams();
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const catalog = useObservationCatalog();
   const existing = useObservationRecord(edit);
+  // 쓰기 권한을 회수당했으면 입력 대신 안내를 보인다(서버도 403 으로 막는다)
+  const { canWrite } = useWriteAccess();
+  // 다른 기기에서 먼저 고쳐 409 가 났을 때: 최신 기록을 다시 읽고 이 안내를 남긴다
+  const [notice, setNotice] = useState<string | null>(null);
+  const onConflict = (message: string) => {
+    setNotice(message);
+    existing.reload();
+  };
 
   const loading = catalog.state === 'loading' || existing.state === 'loading';
   const failed = catalog.state === 'error' ? catalog : existing.state === 'error' ? existing : null;
 
   let body: ReactNode;
-  if (loading) {
+  if (canWrite === false) {
+    body = (
+      <View style={styles.center}>
+        <Text style={styles.blocked}>{NO_WRITE_ACCESS}</Text>
+        <LinkButton
+          label="지원 기록 보기"
+          onPress={() => router.replace({ pathname: '/support/[studentId]', params: student.params })}
+        />
+      </View>
+    );
+  } else if (loading) {
     body = (
       <View style={styles.center}>
         <ActivityIndicator color={colors.primary} />
@@ -81,7 +102,17 @@ export default function ObservationScreen() {
     );
   } else if (catalog.state === 'ready') {
     const initial = existing.state === 'ready' ? existing.data : null;
-    body = <CodedForm student={student} catalog={catalog.data} initial={initial} />;
+    // 다시 읽은 기록(version 이 바뀜)으로 입력값을 새로 채운다
+    body = (
+      <CodedForm
+        key={initial ? `${initial.id}:${initial.version}` : 'new'}
+        student={student}
+        catalog={catalog.data}
+        initial={initial}
+        notice={notice}
+        onConflict={onConflict}
+      />
+    );
   }
 
   return (
@@ -119,27 +150,47 @@ export default function ObservationScreen() {
   );
 }
 
-type FormProps = { student: StudentRef; initial: ObservationRecord | null };
+type FormProps = {
+  student: StudentRef;
+  initial: ObservationRecord | null;
+  /** 409 뒤 다시 읽었다는 안내 */
+  notice: string | null;
+  /** 다른 곳에서 먼저 고쳤다(409). 화면이 최신 기록을 다시 읽는다 */
+  onConflict: (message: string) => void;
+};
 
 /**
  * 새 기록: 같은 내용으로 다시 저장하면 같은 Idempotency-Key 를 보내 중복 저장을 막고,
  * 내용이 바뀌면 새 키를 쓴다 (서버 IDEMPOTENCY_CONFLICT 방지).
  * 서버는 학생을 학년·반·번호·이름으로 찾으므로 셋 중 하나라도 모르면 저장하지 않는다.
- * 고치기: 불러온 version 을 함께 보낸다(서버에 고치기 API 가 없어 지금은 쓰이지 않는다).
+ * 고치기·지우기: 불러온 version 을 함께 보낸다. 409 RECORD_CHANGED 면 최신 기록을 다시 읽는다.
  */
-function useSave(student: StudentRef, initial: ObservationRecord | null) {
+function useSave(student: StudentRef, initial: ObservationRecord | null, onConflict: (message: string) => void) {
   const idRef = useRef<{ key: string; id: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const failed = (e: unknown, fallback?: string) => {
+    if (apiErrorCode(e) === 'RECORD_CHANGED') {
+      onConflict(observationErrorMessage(e));
+      return;
+    }
+    if (initial && apiErrorCode(e) === 'NOT_FOUND') {
+      setError('기록을 찾을 수 없어요. 이미 지웠거나 이번 학년도 기록이 아니에요.');
+      return;
+    }
+    setError(observationErrorMessage(e, fallback));
+  };
+
   const save = async (data: ObservationData) => {
-    if (saving) return;
+    if (saving || deleting) return;
     setError(null);
     setSaving(true);
     try {
       let record: ObservationRecord;
       if (initial) {
-        record = await editObservation(initial.id, { ...data, version: initial.version });
+        record = await editObservation(initial.id, { ...data, version: initial.version }, initial);
       } else {
         if (student.grade == null || student.classNo == null || student.number == null) {
           setError(observationErrorMessage(new ApiError('STUDENT_INFO_MISSING', 0)));
@@ -163,21 +214,52 @@ function useSave(student: StudentRef, initial: ObservationRecord | null) {
       else router.dismissTo({ pathname: '/home', params: { saved: record.id } });
     } catch (e) {
       if (apiErrorCode(e) === 'IDEMPOTENCY_CONFLICT') idRef.current = null;
-      setError(observationErrorMessage(e));
+      failed(e);
     } finally {
       setSaving(false);
     }
   };
 
-  return { save, saving, error };
+  /** 본인 기록 지우기. 지우면 내 기록으로 돌아가고 목록·통계는 돌아간 화면에서 다시 읽는다 */
+  const remove = async () => {
+    if (!initial || saving || deleting) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      await deleteObservation(initial.id, initial.version);
+      router.dismissTo({ pathname: '/my-records', params: { saved: undefined, deleted: initial.id } });
+    } catch (e) {
+      failed(e, '지우지 못했어요. 잠시 후 다시 시도해주세요.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return { save, remove, saving, deleting, error };
 }
 
-/** 고등학교: 영역 탭 + 항목 코드 + 강점 + 강도·장소·메모 */
-function CodedForm({ student, catalog, initial }: FormProps & { catalog: ObservationCatalog }) {
+/** 지우기 전에 한 번 더 묻는다. 웹 미리보기는 브라우저 확인 창을 쓴다 */
+function confirmDelete(onConfirm: () => void) {
+  const title = '이 기록을 지울까요?';
+  const message = '지운 기록은 되돌릴 수 없어요. 이미 확정된 회의 자료에는 그대로 남아요.';
+  if (Platform.OS === 'web') {
+    const ok = (globalThis as { confirm?: (m: string) => boolean }).confirm?.(`${title}\n${message}`);
+    if (ok) onConfirm();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: '취소', style: 'cancel' },
+    { text: '지우기', style: 'destructive', onPress: onConfirm },
+  ]);
+}
+
+/** 영역 탭 + 항목 코드 + 강도·장소·메모 + 강점(맨 아래) */
+function CodedForm({ student, catalog, initial, notice, onConflict }: FormProps & { catalog: ObservationCatalog }) {
   const [codes, setCodes] = useState<string[]>(() => initial?.observations.map((c) => c.code) ?? []);
   const [strengths, setStrengths] = useState<string[]>(() => initial?.strengths.map((c) => c.code) ?? []);
   const [intensity, setIntensity] = useState<Intensity | null>(initial?.intensity ?? null);
   const [place, setPlace] = useState<Place | null>(initial?.place ?? null);
+  const [placeOther, setPlaceOther] = useState(initial?.place_other ?? '');
   const [memo, setMemo] = useState(initial?.memo ?? '');
   const [area, setArea] = useState<AreaCode>(() => {
     // 고치기: 선택한 항목이 있는 첫 영역(L·E·B·H·F 순)에서 시작
@@ -185,9 +267,9 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
     return AREAS.find((a) => picked.has(a.code))?.code ?? 'L';
   });
   const [peek, setPeek] = useState<ObservationCode | null>(null);
-  const { save, saving, error } = useSave(student, initial);
-  const left = useEditCountdown(initial);
-  const expired = !!initial && left === 0;
+  const { save, remove, saving, deleting, error } = useSave(student, initial, onConflict);
+  const isOther = place === OTHER_PLACE;
+  const otherMissing = isOther && placeOther.trim().length === 0;
 
   // 서버 코드표에 있는 영역만 탭으로 보여준다 (학교급별 노출 항목)
   const byCategory = useMemo(() => {
@@ -206,19 +288,31 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
     set(list.includes(code) ? list.filter((c) => c !== code) : [...list, code]);
   };
 
+  // 장소를 바꾸면 기타 내용은 비운다(기타가 아닌 장소에 place_other 를 보내면 서버 422)
+  const pickPlace = (code: Place) => {
+    const next = place === code ? null : code;
+    setPlace(next);
+    if (next !== OTHER_PLACE) setPlaceOther('');
+  };
+
   const submit = () =>
     save({
       item_codes: [...codes].sort(),
       strength_codes: [...strengths].sort(),
       intensity,
       place,
+      place_other: isOther ? placeOther.trim() : null,
       memo: memo.trim(),
     });
 
-  const summary =
-    codes.length === 0
-      ? '어려움을 1개 이상 골라주세요'
-      : `어려움 ${codes.length}개${strengths.length ? ` · 강점 ${strengths.length}개` : ''} 선택됨`;
+  // 어려움 항목이나 강점 중 하나만 있어도 저장할 수 있다. 둘 다 비었을 때만 막는다.
+  const empty = codes.length === 0 && strengths.length === 0;
+  const picked = [codes.length && `어려움 ${codes.length}개`, strengths.length && `강점 ${strengths.length}개`].filter(Boolean);
+  const summary = empty
+    ? '어려움이나 강점을 1개 이상 골라주세요'
+    : otherMissing
+      ? '기타 장소를 적어주세요'
+      : `${picked.join(', ')} 선택됨`;
 
   return (
     <>
@@ -271,6 +365,61 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
           </>
         )}
 
+        <Row label="강도">
+          <View style={styles.pills} accessibilityRole="radiogroup">
+            {catalog.intensities.map((v) => (
+              <Pill
+                key={v.code}
+                fill
+                label={v.label}
+                accessibilityLabel={`강도 ${v.label}`}
+                selected={intensity === v.code}
+                onPress={() => setIntensity(intensity === v.code ? null : v.code)}
+              />
+            ))}
+          </View>
+        </Row>
+
+        <Row label="장소">
+          <View style={[styles.pills, styles.wrap]} accessibilityRole="radiogroup">
+            {catalog.places.map((v) => (
+              <Pill
+                key={v.code}
+                label={v.label}
+                accessibilityLabel={`장소 ${v.label}`}
+                selected={place === v.code}
+                onPress={() => pickPlace(v.code)}
+              />
+            ))}
+          </View>
+          {isOther && (
+            <TextInput
+              value={placeOther}
+              onChangeText={setPlaceOther}
+              maxLength={LIMITS.placeOther}
+              placeholder="어디인지 적어주세요 (예: 별관 입구)"
+              placeholderTextColor={colors.ink4}
+              accessibilityLabel="기타 장소, 100자 이내로 꼭 적어주세요"
+              returnKeyType="done"
+              style={[styles.memo, styles.placeOther]}
+            />
+          )}
+        </Row>
+
+        <Row label="메모">
+          <TextInput
+            value={memo}
+            onChangeText={setMemo}
+            maxLength={LIMITS.memo}
+            multiline
+            placeholder="본 그대로 짧게 (선택)"
+            placeholderTextColor={colors.ink4}
+            accessibilityLabel="메모, 선택"
+            style={styles.memo}
+            textAlignVertical="center"
+          />
+        </Row>
+
         {strengthCodes.length > 0 && (
           <View style={styles.strengthBox}>
             <View style={styles.strengthHead}>
@@ -296,55 +445,21 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
           </View>
         )}
 
-        <Row label="강도">
-          <View style={styles.pills} accessibilityRole="radiogroup">
-            {catalog.intensities.map((v) => (
-              <Pill
-                key={v.code}
-                fill
-                label={v.label}
-                accessibilityLabel={`강도 ${v.label}`}
-                selected={intensity === v.code}
-                onPress={() => setIntensity(intensity === v.code ? null : v.code)}
-              />
-            ))}
+        {initial && (
+          <View style={styles.deleteBox}>
+            <LinkButton
+              label={deleting ? '지우는 중…' : '이 기록 지우기'}
+              onPress={() => confirmDelete(() => void remove())}
+            />
           </View>
-        </Row>
-
-        <Row label="장소">
-          <View style={[styles.pills, styles.wrap]} accessibilityRole="radiogroup">
-            {catalog.places.map((v) => (
-              <Pill
-                key={v.code}
-                label={v.label}
-                accessibilityLabel={`장소 ${v.label}`}
-                selected={place === v.code}
-                onPress={() => setPlace(place === v.code ? null : v.code)}
-              />
-            ))}
-          </View>
-        </Row>
-
-        <Row label="메모">
-          <TextInput
-            value={memo}
-            onChangeText={setMemo}
-            maxLength={LIMITS.memo}
-            multiline
-            placeholder="본 그대로 짧게 (선택)"
-            placeholderTextColor={colors.ink4}
-            accessibilityLabel="메모, 선택"
-            style={styles.memo}
-            textAlignVertical="center"
-          />
-        </Row>
+        )}
       </ScrollView>
 
-      <Footer error={error} summary={summary} editLeft={initial ? left : null}>
+      <Footer error={error} notice={notice} summary={summary}>
         <Button
           label={saving ? '저장 중…' : initial ? '고친 내용 저장' : '기록 저장'}
           onPress={submit}
-          disabled={codes.length === 0 || saving || expired}
+          disabled={empty || otherMissing || saving || deleting}
         />
       </Footer>
     </>
@@ -373,26 +488,21 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function Footer({
   error,
+  notice,
   summary,
-  editLeft,
   children,
 }: {
   error: string | null;
+  /** 다른 곳에서 먼저 고쳐 최신 기록을 다시 불러왔다는 안내 */
+  notice: string | null;
   summary: string | null;
-  /** 고치기일 때 남은 초. 새 기록이면 null */
-  editLeft: number | null;
   children: ReactNode;
 }) {
   return (
     <View style={styles.footer}>
-      {editLeft != null && !error && (
-        <Text
-          style={[styles.editLeft, editLeft === 0 && styles.errorText]}
-          accessibilityLiveRegion="polite"
-        >
-          {editLeft > 0
-            ? `${formatLeft(editLeft)} 안에 저장해야 고칠 수 있어요`
-            : '저장하고 5분이 지나 더 고칠 수 없어요.'}
+      {notice && !error && (
+        <Text style={styles.notice} accessibilityLiveRegion="polite">
+          {notice}
         </Text>
       )}
       {error ? (
@@ -529,6 +639,9 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   summary: { fontSize: 12, color: colors.ink2, textAlign: 'center' },
-  editLeft: { fontSize: 12.5, fontWeight: '700', color: colors.primaryInk, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  blocked: { fontSize: 14, lineHeight: 21, color: colors.ink2, textAlign: 'center' },
+  notice: { fontSize: 12.5, fontWeight: '700', color: colors.primaryInk, textAlign: 'center' },
+  placeOther: { marginTop: 8 },
+  deleteBox: { alignItems: 'center', marginTop: 22 },
   errorText: { fontSize: 12.5, color: colors.danger, textAlign: 'center' },
 });
