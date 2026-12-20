@@ -37,10 +37,15 @@ export type ObservationData = {
   intensity: Intensity | null;
   place: Place | null;
   memo: string;
+  /**
+   * 관찰 시각(ISO). 새 기록에서 생략하면 서버가 저장 시각으로 둔다. 고치기에서 생략하면 기존 시각을 유지한다.
+   * 지금보다 늦거나 이번 학적 시작 전이면 서버가 422(INVALID_REQUEST)로 막는다.
+   */
+  observed_at?: string;
 };
 
 export type ObservationInput = ObservationData & { student: ObservationStudent };
-/** 고치기 요청 형식 (서버에 고치기 API 가 생기면 쓴다) */
+/** 고치기 요청 형식 (서버에 고치기 API 가 생기면 쓴다). observed_at 은 바꿀 때만 넣는다. */
 export type ObservationEdit = ObservationData & { version: number };
 
 export type Selection = { code: string; category: Category; label: string };
@@ -57,7 +62,10 @@ export type ObservationRecord = {
   student: { id: string; reference: string; display_name: string } | null;
   category: Category | null;
   content: string | null;
+  /** 저장 시각 */
   created_at: string;
+  /** 관찰 시각. 따로 고르지 않았으면 저장 시각과 같다. */
+  observed_at: string;
   version: number;
   editable_until: string;
   can_edit: boolean;
@@ -139,6 +147,13 @@ export async function observationCodeLabels(codes: string[]): Promise<Record<str
 
 // ---- 저장 ----
 
+/** 기록 당시 항목표. 코드표가 바뀌어도 과거 기록은 이 이름으로 보인다. 이전 기록은 null 일 수 있다. */
+type CatalogSnapshot = {
+  school_level: string;
+  domains: { code: string; items: FormItem[] }[];
+  strengths: FormItem[];
+};
+
 type CreatedRaw = {
   id: string;
   item_codes: string[];
@@ -147,6 +162,8 @@ type CreatedRaw = {
   place: string | null;
   memo: string;
   created_at: string;
+  observed_at?: string | null;
+  catalog_snapshot?: CatalogSnapshot | null;
 };
 
 /**
@@ -160,8 +177,16 @@ onSessionReset(() => {
   lastCatalog = FALLBACK_CATALOG;
 });
 
-function selections(codes: string[]): Selection[] {
-  const byCode = new Map(lastCatalog.codes.map((c) => [c.code, c]));
+/**
+ * 코드 → 이름. 기록 당시 항목표(catalog_snapshot)를 먼저 쓰고, 없을 때만 지금 코드표를 쓴다.
+ */
+function selections(codes: string[], snapshot?: CatalogSnapshot | null): Selection[] {
+  const byCode = new Map<string, { category: Category; label: string }>(lastCatalog.codes.map((c) => [c.code, c]));
+  for (const d of snapshot?.domains ?? []) {
+    if (!AREA_CODES.has(d.code)) continue;
+    for (const it of d.items) byCode.set(it.code, { category: d.code as AreaCode, label: it.label });
+  }
+  for (const it of snapshot?.strengths ?? []) byCode.set(it.code, { category: STRENGTH.code, label: it.label });
   return codes.map((code) => {
     const c = byCode.get(code);
     return { code, category: c?.category ?? (code[0] as Category), label: c?.label ?? code };
@@ -181,7 +206,7 @@ export async function createObservation(
   const r = await apiPost<CreatedRaw>('/api/observations', input, {
     headers: { 'Idempotency-Key': idempotencyKey },
   });
-  const obs = selections(r.item_codes);
+  const obs = selections(r.item_codes, r.catalog_snapshot);
   const record: ObservationRecord = {
     id: r.id,
     student_id: studentInfo.id,
@@ -189,12 +214,13 @@ export async function createObservation(
     category: obs[0]?.category ?? null,
     content: null,
     created_at: r.created_at,
+    observed_at: r.observed_at || r.created_at,
     version: 0,
     editable_until: r.created_at,
     can_edit: false,
     format: 'coded',
     observations: obs,
-    strengths: selections(r.strength_codes),
+    strengths: selections(r.strength_codes, r.catalog_snapshot),
     intensity: (r.intensity as Intensity | null) ?? null,
     place: (r.place as Place | null) ?? null,
     memo: r.memo || null,
@@ -216,7 +242,7 @@ export async function editObservation(_id: string, _input: ObservationEdit): Pro
 type RecordRaw = CreatedRaw & { student_id: string; academic_year: number };
 
 function fromServer(r: RecordRaw, student: { id: string; reference: string; display_name: string } | null): ObservationRecord {
-  const obs = selections(r.item_codes);
+  const obs = selections(r.item_codes, r.catalog_snapshot);
   return {
     id: r.id,
     student_id: r.student_id,
@@ -224,12 +250,13 @@ function fromServer(r: RecordRaw, student: { id: string; reference: string; disp
     category: obs[0]?.category ?? null,
     content: null,
     created_at: r.created_at,
+    observed_at: r.observed_at || r.created_at,
     version: 0,
     editable_until: r.created_at,
     can_edit: false,
     format: 'coded',
     observations: obs,
-    strengths: selections(r.strength_codes),
+    strengths: selections(r.strength_codes, r.catalog_snapshot),
     intensity: (r.intensity as Intensity | null) ?? null,
     place: (r.place as Place | null) ?? null,
     memo: r.memo || null,
@@ -270,6 +297,7 @@ function unavailableRecord(id: string, at: string): ObservationRecord {
     category: null,
     content: null,
     created_at: at,
+    observed_at: at,
     version: 0,
     editable_until: at,
     can_edit: false,

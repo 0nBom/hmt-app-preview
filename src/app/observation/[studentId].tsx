@@ -38,6 +38,7 @@ import {
   type Place,
 } from '@/features/observation/catalog';
 import { CodeButton, Pill, StrengthButton } from '@/features/observation/Choice';
+import { ObservedAtPicker } from '@/features/observation/ObservedAtPicker';
 import { useObservationCatalog } from '@/features/observation/useObservationCatalog';
 import { formatLeft, useEditCountdown } from '@/features/observation/useEditCountdown';
 import { useObservationRecord } from '@/features/observation/useObservationRecord';
@@ -179,6 +180,8 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
   const [intensity, setIntensity] = useState<Intensity | null>(initial?.intensity ?? null);
   const [place, setPlace] = useState<Place | null>(initial?.place ?? null);
   const [memo, setMemo] = useState(initial?.memo ?? '');
+  // 직접 고른 관찰 시각. null 이면 새 기록은 지금(서버 저장 시각), 고치기는 기존 시각 그대로다.
+  const [observedAt, setObservedAt] = useState<string | null>(null);
   const [area, setArea] = useState<AreaCode>(() => {
     // 고치기: 선택한 항목이 있는 첫 영역(L·E·B·H·F 순)에서 시작
     const picked = new Set(initial?.observations.map((c) => c.category));
@@ -213,6 +216,7 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
       intensity,
       place,
       memo: memo.trim(),
+      ...(observedAt && { observed_at: observedAt }),
     });
 
   const summary =
@@ -323,6 +327,10 @@ function CodedForm({ student, catalog, initial }: FormProps & { catalog: Observa
               />
             ))}
           </View>
+        </Row>
+
+        <Row label="시각">
+          <ObservedAtPicker value={observedAt} onChange={setObservedAt} current={initial?.observed_at} />
         </Row>
 
         <Row label="메모">
