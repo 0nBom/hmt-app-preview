@@ -4,14 +4,16 @@
  * - POST /api/observations              기록 저장 (Idempotency-Key 헤더, 학생은 학년·반·번호·이름으로 지정)
  * - GET  /api/observations/{id}         기록 상세. 열람 권한(상담 직무·담임·개별 배정) 밖이거나
  *                                       현재 학년도 기록이 아니면 404. 작성자라는 사실만으로는 볼 수 없다.
+ * - PUT  /api/observations/{id}         본인 기록 고치기. version 과 전체 내용, photo 는 생략=유지·null=제거
+ * - GET  /api/observations/{id}/photos/{photo_id}  첨부 사진(JPEG). 기록 열람 권한과 학교망 접속이 필요하다.
  *
  * 서버에는 '내가 쓴 기록 목록'이 없다(GET /api/observations 는 405). 그래서 이 기기에서 저장한 기록의
  * ID만 계정별로 남겨 두고(myRecords.ts) 내 기록 화면은 그 ID를 서버에서 하나씩 다시 받는다.
- * 고치기 API 도 없어 앱에서 고치기는 하지 않는다.
+ * 고치기(PUT)는 사진 유지·교체·제거까지 보낼 수 있지만, 서버 기록은 아직 can_edit 이 false 라 화면에서 열리지 않는다.
  */
 import { currentUserId } from '@/features/auth/api';
 import { fetchStudentDirectory } from '@/features/students/api';
-import { ApiError, apiGet, apiPatch, apiPost, onSessionReset } from '@/lib/api/client';
+import { ApiError, apiGet, apiPatch, apiPost, apiPut, onSessionReset } from '@/lib/api/client';
 import {
   AREAS,
   DEFAULT_INTENSITIES,
@@ -39,9 +41,16 @@ export type ObservationData = {
   memo: string;
 };
 
-export type ObservationInput = ObservationData & { student: ObservationStudent };
-/** 고치기 요청 형식 (서버에 고치기 API 가 생기면 쓴다) */
-export type ObservationEdit = ObservationData & { version: number };
+/**
+ * 관찰 장면 사진 한 장. JPEG·PNG 원본 4 MiB·2천만 화소 이하를 data URL 접두사 없이 표준 Base64로 보낸다.
+ * 서버는 방향을 보정하고 메타데이터를 지운 JPEG로 저장한다. 학생 증명사진·사례회의 사진과는 따로 다룬다.
+ */
+export type ObservationPhotoUpload = { mime: 'image/jpeg' | 'image/png'; content_base64: string };
+
+/** 새 기록. 사진은 없으면 보내지 않는다 */
+export type ObservationInput = ObservationData & { student: ObservationStudent; photo?: ObservationPhotoUpload };
+/** 고치기 요청 형식. photo 를 빼면 기존 사진 유지, null 이면 사진 제거, 값이 있으면 교체 */
+export type ObservationEdit = ObservationData & { version: number; photo?: ObservationPhotoUpload | null };
 
 export type Selection = { code: string; category: Category; label: string };
 
@@ -68,6 +77,9 @@ export type ObservationRecord = {
   intensity: Intensity | null;
   place: Place | null;
   memo: string | null;
+  /** 첨부 사진. 사진이 없거나 교외 접속이라 볼 수 없으면 has_photo 가 false, photo_id 가 null */
+  has_photo: boolean;
+  photo_id: string | null;
   support_status: SupportStatus;
   /** 내가 저장했지만 지금 권한으로는 열 수 없는 기록(서버 404). 내용 없이 저장 시각만 있다. */
   unavailable?: boolean;
@@ -147,6 +159,9 @@ type CreatedRaw = {
   place: string | null;
   memo: string;
   created_at: string;
+  version?: number;
+  has_photo?: boolean;
+  photo_id?: string | null;
 };
 
 /**
@@ -189,7 +204,7 @@ export async function createObservation(
     category: obs[0]?.category ?? null,
     content: null,
     created_at: r.created_at,
-    version: 0,
+    version: r.version ?? 0,
     editable_until: r.created_at,
     can_edit: false,
     format: 'coded',
@@ -198,6 +213,7 @@ export async function createObservation(
     intensity: (r.intensity as Intensity | null) ?? null,
     place: (r.place as Place | null) ?? null,
     memo: r.memo || null,
+    ...photoOf(r),
     support_status: null,
   };
   created.set(record.id, record);
@@ -208,9 +224,45 @@ export async function createObservation(
   return record;
 }
 
-/** 서버에 고치기 API 가 없다. 서버 기록은 can_edit 이 false 라 화면에서 고치기로 들어오지 않는다. */
-export async function editObservation(_id: string, _input: ObservationEdit): Promise<ObservationRecord> {
-  throw new ApiError('EDIT_NOT_SUPPORTED', 0);
+function photoOf(r: CreatedRaw): Pick<ObservationRecord, 'has_photo' | 'photo_id'> {
+  const visible = !!r.has_photo && !!r.photo_id;
+  return { has_photo: visible, photo_id: visible ? r.photo_id! : null };
+}
+
+/**
+ * PUT /api/observations/{id} — 본인 기록 고치기. 항목·강점·장소·강도·메모는 전체 교체한다.
+ * photo 는 키를 빼면 기존 사진 유지, null 이면 제거, 값이 있으면 교체한다(JSON.stringify 가 undefined 키를 뺀다).
+ * 응답에는 학생 정보가 없어 고치기 전 기록의 학생 표시를 이어 쓴다.
+ */
+export async function editObservation(
+  id: string,
+  input: ObservationEdit,
+  before?: ObservationRecord | null,
+): Promise<ObservationRecord> {
+  const r = await apiPut<CreatedRaw>(`/api/observations/${encodeURIComponent(id)}`, input);
+  const obs = selections(r.item_codes);
+  const record: ObservationRecord = {
+    ...(before ?? unavailableRecord(r.id, r.created_at)),
+    id: r.id,
+    category: obs[0]?.category ?? null,
+    version: r.version ?? input.version,
+    format: 'coded',
+    observations: obs,
+    strengths: selections(r.strength_codes),
+    intensity: (r.intensity as Intensity | null) ?? null,
+    place: (r.place as Place | null) ?? null,
+    memo: r.memo || null,
+    ...photoOf(r),
+    unavailable: undefined,
+  };
+  if (created.has(record.id)) created.set(record.id, record);
+  return record;
+}
+
+/** 첨부 사진 주소. 볼 수 있는 사진이 없으면 null */
+export function observationPhotoPath(r: Pick<ObservationRecord, 'id' | 'has_photo' | 'photo_id'>): string | null {
+  if (!r.has_photo || !r.photo_id) return null;
+  return `/api/observations/${encodeURIComponent(r.id)}/photos/${encodeURIComponent(r.photo_id)}`;
 }
 
 type RecordRaw = CreatedRaw & { student_id: string; academic_year: number };
@@ -224,7 +276,7 @@ function fromServer(r: RecordRaw, student: { id: string; reference: string; disp
     category: obs[0]?.category ?? null,
     content: null,
     created_at: r.created_at,
-    version: 0,
+    version: r.version ?? 0,
     editable_until: r.created_at,
     can_edit: false,
     format: 'coded',
@@ -233,6 +285,7 @@ function fromServer(r: RecordRaw, student: { id: string; reference: string; disp
     intensity: (r.intensity as Intensity | null) ?? null,
     place: (r.place as Place | null) ?? null,
     memo: r.memo || null,
+    ...photoOf(r),
     support_status: null,
   };
 }
@@ -279,6 +332,8 @@ function unavailableRecord(id: string, at: string): ObservationRecord {
     intensity: null,
     place: null,
     memo: null,
+    has_photo: false,
+    photo_id: null,
     support_status: null,
     unavailable: true,
   };
@@ -364,6 +419,7 @@ const MESSAGES: Record<string, string> = {
   EDIT_WINDOW_CLOSED: '저장하고 5분이 지나 더 고칠 수 없어요.',
   RECORD_CHANGED: '다른 곳에서 먼저 고쳤어요. 내 기록에서 다시 열어주세요.',
   IDEMPOTENCY_CONFLICT: '이미 저장된 기록과 내용이 달라요. 다시 저장해주세요.',
+  BODY_TOO_LARGE: '사진이 너무 커요. 4MB 이하 사진으로 다시 붙여주세요.',
   INVALID_REQUEST: '입력한 내용을 확인해주세요.',
   CSRF_REJECTED: '보안 확인에 실패했어요. 잠시 후 다시 시도해주세요.',
   RATE_LIMITED: '요청이 너무 많아요. 잠시 후 다시 시도해주세요.',
