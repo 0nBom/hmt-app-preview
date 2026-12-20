@@ -10,7 +10,8 @@ import {
   setObservationCritical,
   type ObservationRecord,
 } from '@/features/observation/api';
-import { recordDate, recordLabels } from '@/features/observation/format';
+import { recordLabels } from '@/features/observation/format';
+import { recordTimes } from '@/features/observation/time';
 import { DEFAULT_INTENSITIES, DEFAULT_PLACES } from '@/features/observation/catalog';
 import { ObservationPhotoView } from '@/features/observation/ObservationPhoto';
 import { ApiError } from '@/lib/api/client';
@@ -183,9 +184,12 @@ function ObservationRow({ record: r, canMarkCritical }: { record: ObservationRec
     optionLabel(DEFAULT_INTENSITIES, r.intensity) && `강도 ${optionLabel(DEFAULT_INTENSITIES, r.intensity)}`,
     optionLabel(DEFAULT_PLACES, r.place),
   ].filter(Boolean);
+  const at = recordTimes(r);
   return (
     <View style={styles.row}>
-      <Text style={styles.rowDate}>{recordDate(r.created_at)}</Text>
+      <Text style={styles.rowDate}>
+        {at.saved ? `${at.observed} 관찰 · ${at.saved} 저장` : at.observed}
+      </Text>
       <Text style={styles.rowTitle}>{recordLabels(r)}</Text>
       {details.length > 0 && <Text style={styles.meta}>{details.join(', ')}</Text>}
       {!!r.memo && (
