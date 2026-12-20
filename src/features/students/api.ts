@@ -1,4 +1,4 @@
-import { apiGet, onSessionReset } from '@/lib/api/client';
+import { apiGet, apiGetPage, onSessionReset } from '@/lib/api/client';
 import type { ClassRoom, ClassRoster, Grade, Student } from './types';
 
 /**
@@ -7,6 +7,8 @@ import type { ClassRoom, ClassRoster, Grade, Student } from './types';
  *     → [{ id, reference, display_name, grade, class_no, student_no, photo_id }]
  *   scope=observation 은 관찰 입력용 교내 명단(학년·반·번호가 있는 학생 전체),
  *   기본값(records)은 기록 열람 권한이 있는 학생만 준다. 학생 찾기는 관찰 입력이 목적이라 observation 을 쓴다.
+ *   q·limit·offset 을 주면 서버가 찾아서 쪽 단위(기본 50명, 최대 100명)로 주고, 다음 쪽이 있으면 X-Next-Offset 헤더를 붙인다.
+ *   q·limit·offset 을 모두 빼면 전교생을 한 번에 준다. 큰 학교에서는 무거워서 반 명단처럼 정말 전체가 필요할 때만 쓴다.
  *   GET /api/students/{id}/photos/{photo_id} → 사진(PNG/JPEG). 기록 열람 권한이 있는 학생만 photo_id 가 온다.
  *   GET /api/school/grade-settings → { grades: [{ grade, uniform_color }] } 학교 관리자가 정한 학년별 체육복 색
  */
@@ -32,6 +34,7 @@ onSessionReset(() => {
   gradeCache = null;
 });
 
+/** 전교생 명단(1분 캐시). 반 명단·학생 id 로 이름·사진 찾기처럼 전체가 필요한 곳에서만 쓴다. 이름·학번 찾기는 searchStudents. */
 export function fetchStudentDirectory(): Promise<DirectoryStudent[]> {
   if (!cache || Date.now() - cache.at > CACHE_MS) {
     const promise = apiGet<DirectoryStudent[]>('/api/students?scope=observation');
@@ -107,9 +110,13 @@ function isLight(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
 }
 
+/**
+ * 학년 카드. 학교가 학년을 정해 두었으면 그 설정만으로 그려서 첫 화면에서 전교생 명단을 받지 않는다.
+ * 설정이 없을 때(학교 역할이 없는 계정 등)만 명단에서 학년을 모은다.
+ */
 export async function fetchGrades(): Promise<Grade[]> {
-  const [settings, students] = await Promise.all([fetchGradeSettings(), directoryByClass()]);
-  const grades = new Set([...settings.keys(), ...students.map((s) => s.grade)]);
+  const settings = await fetchGradeSettings();
+  const grades = settings.size > 0 ? new Set(settings.keys()) : new Set((await directoryByClass()).map((s) => s.grade));
   return [...grades].sort((a, b) => a - b).map((g) => gradeOf(g, settings.get(g)));
 }
 
@@ -134,24 +141,47 @@ export async function fetchGradeColor(grade: number): Promise<string> {
 
 export type StudentHit = { id: string; name: string; grade: number; classNo: number; number: number };
 
+/** 한 번에 받는 검색 결과 수. 서버 기본값과 같다(최대 100). */
+export const STUDENT_SEARCH_PAGE = 50;
+
+/** 학번처럼 숫자만 넣었으면 띄어쓰기를 빼고("2 03 12" → "20312"), 이름은 앞뒤 공백만 뺀다. */
+export function normalizeStudentQuery(query: string): string {
+  const trimmed = query.trim();
+  const digits = trimmed.replace(/\s+/g, '');
+  return /^\d+$/.test(digits) ? digits : trimmed;
+}
+
 /**
- * 이름 또는 학번으로 학생 찾기. 서버 학생 목록(GET /api/students) 안에서 찾는다.
- * - 숫자만 넣으면 학번 앞자리로 찾는다 ("203" → 2학년 3반, "20312" → 2학년 3반 12번)
- * - 그 밖에는 이름에 들어 있는 글자로 찾는다
+ * 이름 또는 학번으로 학생 찾기 (GET /api/students?scope=observation&q&limit&offset). 서버가 권한 범위에서 찾는다.
+ * - 이름은 들어 있는 글자로 찾는다 ("민수" → 김민수, 이민수)
+ * - 숫자는 학번 전체("20312" → 2학년 3반 12번) 또는 번호("12")와 같은 학생을 찾는다
  * 기록 저장에 학년·반·번호가 필요해서 학년·반·번호를 모르는 학생은 결과에 넣지 않는다.
- * 동명이인을 구분할 수 있게 학년·반·번호 순으로 돌려준다.
+ * 서버는 id 순으로 주니, 화면에서 모은 결과를 학년·반·번호 순으로 다시 줄 세운다(sortHits).
+ * nextOffset 이 있으면 그 값으로 다음 쪽을 부른다. 마지막 쪽이면 null.
  */
-export async function searchStudents(query: string): Promise<StudentHit[]> {
-  const q = query.replace(/\s+/g, '');
-  if (!q) return [];
-  const all: StudentHit[] = await directoryByClass();
-  const byNumber = /^\d+$/.test(q);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return all
-    .filter((st) =>
-      byNumber ? `${st.grade}${pad(st.classNo)}${pad(st.number)}`.startsWith(q) : st.name.replace(/\s+/g, '').includes(q),
-    )
-    .sort((a, b) => a.grade - b.grade || a.classNo - b.classNo || a.number - b.number);
+export async function searchStudents(
+  query: string,
+  offset = 0,
+): Promise<{ hits: StudentHit[]; nextOffset: number | null }> {
+  const q = normalizeStudentQuery(query);
+  if (!q) return { hits: [], nextOffset: null };
+  const params = new URLSearchParams({
+    scope: 'observation',
+    q,
+    limit: String(STUDENT_SEARCH_PAGE),
+    offset: String(offset),
+  });
+  const { data, nextOffset } = await apiGetPage<DirectoryStudent[]>(`/api/students?${params}`);
+  const hits = data.flatMap((s) => {
+    const p = placementOf(s);
+    return p ? [{ ...p, id: s.id, name: s.display_name }] : [];
+  });
+  return { hits, nextOffset };
+}
+
+/** 동명이인을 구분할 수 있게 학년·반·번호 순으로 */
+export function sortHits(hits: StudentHit[]): StudentHit[] {
+  return [...hits].sort((a, b) => a.grade - b.grade || a.classNo - b.classNo || a.number - b.number);
 }
 
 /** 학교가 체육복 색을 정하지 않았을 때 쓰는 기본 색 */

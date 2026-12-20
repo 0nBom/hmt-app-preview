@@ -5,9 +5,9 @@ import { ChevronRightIcon, SearchIcon, UserIcon } from '@/components/Icons';
 import { Text } from '@/components/Text';
 import { colors, radius } from '@/constants/theme';
 import { openRecord, type PickPurpose } from '@/features/record/openRecord';
-import { fetchGradeColor, searchStudents, type StudentHit } from '@/features/students/api';
+import { fetchGradeColor, type StudentHit } from '@/features/students/api';
 import { studentErrorMessage } from '@/features/students/errors';
-import { useAsync } from '@/features/students/useAsync';
+import { useStudentSearch } from '@/features/students/useStudentSearch';
 
 /**
  * 이름 또는 학번 검색창. `/find/search` 화면과 학생 찾기(기록 탭) 위쪽에서 같이 쓴다.
@@ -34,7 +34,8 @@ export function StudentSearchBox(props: Omit<TextInputProps, 'style'>) {
 /**
  * 검색 결과 목록. 학생을 고르면 purpose 에 따라 10초 관찰 기록 / 위기 신호 알리기로 간다.
  * 동명이인을 구분할 수 있게 학년·반·번호를 함께 보여준다.
- * 부모가 ScrollView 라서 FlatList 대신 map 으로 그린다(서버 목록이 최대 50명).
+ * 서버에서 50명씩 찾아 오고, 더 있으면 아래 [더 보기]로 이어 받는다.
+ * 부모가 ScrollView 라서 FlatList 대신 map 으로 그린다(한 번에 늘어나는 수가 50명).
  */
 export function StudentSearchResults({
   query,
@@ -46,16 +47,15 @@ export function StudentSearchResults({
   /** 결과가 없을 때 학년·반 화면으로 가는 링크를 보여줄지 (`/find/search` 처럼 학년·반이 안 보이는 화면) */
   linkToClasses?: boolean;
 }) {
-  const q = query.trim();
-  const results = useAsync(() => searchStudents(q), [q]);
-  const hits = results.data ?? [];
+  const results = useStudentSearch(query);
+  const hits = results.hits;
 
-  if (!q) return null;
-  if (results.loading && !results.data) return <ActivityIndicator style={styles.loading} color={colors.primary} />;
+  if (!query.trim()) return null;
+  if (results.loading) return <ActivityIndicator style={styles.loading} color={colors.primary} />;
   if (results.error) {
     return <Text style={styles.error}>{studentErrorMessage(results.error, '학생 목록을 불러오지 못했어요.')}</Text>;
   }
-  if (hits.length === 0) {
+  if (hits.length === 0 && !results.hasMore) {
     return (
       <View style={styles.empty}>
         <Text style={styles.emptyText}>찾는 학생이 없어요.</Text>
@@ -71,10 +71,28 @@ export function StudentSearchResults({
   }
   return (
     <View style={styles.list}>
-      <Text style={styles.count}>{hits.length}명</Text>
+      <Text style={styles.count}>{results.hasMore ? `${hits.length}명 넘게 찾았어요` : `${hits.length}명`}</Text>
       {hits.map((s) => (
         <Row key={s.id} student={s} purpose={purpose} />
       ))}
+      {results.moreError && (
+        <Text style={styles.error}>{studentErrorMessage(results.moreError, '다음 학생을 불러오지 못했어요.')}</Text>
+      )}
+      {results.hasMore && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ busy: results.loadingMore, disabled: results.loadingMore }}
+          disabled={results.loadingMore}
+          onPress={results.more}
+          style={({ pressed }) => [styles.more, pressed && styles.pressed]}
+        >
+          {results.loadingMore ? (
+            <ActivityIndicator color={colors.primary} />
+          ) : (
+            <Text style={styles.moreText}>더 보기</Text>
+          )}
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -157,4 +175,14 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 13, color: colors.ink2 },
   emptyHint: { fontSize: 12, color: colors.ink3 },
   emptyLink: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  more: {
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  moreText: { fontSize: 14, fontWeight: '600', color: colors.ink2 },
 });

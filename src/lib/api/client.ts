@@ -82,6 +82,16 @@ export async function apiGet<T>(path: string): Promise<T> {
 }
 
 /**
+ * 쪽 단위 GET. 서버는 다음 쪽이 있을 때만 X-Next-Offset 헤더(다음 offset)를 보낸다. 없으면 마지막 쪽이라 null.
+ */
+export async function apiGetPage<T>(path: string): Promise<{ data: T; nextOffset: number | null }> {
+  const res = await send(path, { method: 'GET' });
+  const data = await parse<T>(path, res);
+  const next = Number.parseInt(res.headers.get('x-next-offset') ?? '', 10);
+  return { data, nextOffset: Number.isFinite(next) && next >= 0 ? next : null };
+}
+
+/**
  * 이미지 같은 바이너리를 세션 쿠키로 받아 data: URI 로 돌려준다.
  * 이미지 컴포넌트(expo-image)의 네이티브 로더는 fetch 의 쿠키를 같이 보내지 않을 수 있어서 직접 받는다.
  * 받은 내용은 메모리에만 두고 기기 디스크에 남기지 않는다.
