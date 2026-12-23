@@ -101,13 +101,34 @@ async function registerForPush(): Promise<string | null> {
 
 /**
  * 잠금 해제 뒤 화면(탭)에서 한 번 부른다. 토큰이 바뀌면 다시 등록한다.
+ * 아직 등록하지 못했으면(권한 꺼짐, 네트워크 오류) 앱으로 돌아올 때 권한을 확인해 다시 등록한다.
  * 실패해도 앱 사용은 막지 않는다.
  */
 export function usePushRegistration() {
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    registerForPush().catch((e) => console.warn('[push] 등록 실패', e));
+    let registered = false;
+    let running = 0;
+    const register = async () => {
+      running += 1;
+      try {
+        registered = (await registerForPush()) !== null;
+      } catch (e) {
+        registered = false;
+        console.warn('[push] 등록 실패', e);
+      } finally {
+        running -= 1;
+      }
+    };
+    void register();
     if (!pushSupported) return;
+    // 설정에서 알림을 켜고 돌아온 경우. 권한이 있을 때만 등록해 여기서 권한 창을 띄우지 않는다.
+    const appState = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active' || registered || running > 0) return;
+      const permission = await Notifications.getPermissionsAsync().catch(() => null);
+      if (permission?.status !== 'granted' || !isUnlocked() || registered || running > 0) return;
+      void register();
+    });
     // 토큰을 받아 오는 것만으로도 이 리스너가 같은 토큰으로 다시 불린다.
     // 그때마다 다시 등록하면 끝없이 반복되며 서버가 429로 막으므로, 실제로 바뀐 토큰에만 반응한다.
     let lastDeviceToken: string | null = null;
@@ -115,9 +136,12 @@ export function usePushRegistration() {
       const next = typeof data === 'string' ? data : JSON.stringify(data);
       if (next === lastDeviceToken) return;
       lastDeviceToken = next;
-      registerForPush().catch((e) => console.warn('[push] 재등록 실패', e));
+      void register();
     });
-    return () => sub.remove();
+    return () => {
+      appState.remove();
+      sub.remove();
+    };
   }, []);
 }
 
